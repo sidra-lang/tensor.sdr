@@ -4,37 +4,108 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  test:
-    name: Test (${{ matrix.label }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: linux-x86_64
-            os: ubuntu-24.04
-          - label: darwin-arm64
-            os: macos-15
-
+  test-linux:
+    name: Test (linux-x86_64)
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install Clang, OpenBLAS & Z3 (Linux)
-        if: runner.os == 'Linux'
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/azure*.list
           sudo apt-get update
           sudo apt-get install -y clang xz-utils pkg-config libopenblas-dev z3
 
+      - name: Resolve Sidra compiler commit
+        id: sidra-rev
+        run: |
+          SHA="$(git ls-remote https://github.com/sidra-lang/sidra.sdr.git refs/heads/main | awk '{print $1}')"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Sidra toolchain
+        id: cache-sidra
+        uses: actions/cache@v4
+        with:
+          path: ~/.sidra
+          key: sidra-tensor-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.sidra-rev.outputs.sha }}
+
+      - name: Build Sidra toolchain (on cache miss)
+        if: steps.cache-sidra.outputs.cache-hit != 'true'
+        run: |
+          SRC="$(mktemp -d)"
+          git init "$SRC"
+          git -C "$SRC" fetch --depth 1 https://github.com/sidra-lang/sidra.sdr.git "${{ steps.sidra-rev.outputs.sha }}"
+          git -C "$SRC" checkout --detach FETCH_HEAD
+          make -C "$SRC" runtime stage1 stage2
+          mkdir -p "$HOME/.sidra/bin" "$HOME/.sidra/lib"
+          cp "$SRC/build/sidra2" "$HOME/.sidra/bin/sidra"
+          cp "$SRC/build/libsidra_runtime.a" "$HOME/.sidra/lib/libsidra_runtime.a"
+          rm -rf "$SRC"
+
+      - name: Add Sidra to PATH
+        run: echo "$HOME/.sidra/bin" >> "$GITHUB_PATH"
+
+      - name: Typecheck, verify, docs & full AD/CPU/Metal/JIT/Safetensors test suite
+        run: |
+          sidra fetch
+          sidra check
+          sidra verify
+          sidra verify --src-root . tests/spec.sdr
+          sidra doc tensor.tensor >/dev/null
+          sidra doc tensor.ops >/dev/null
+          sidra test
+
+  detect-macos:
+    name: Detect macOS CI Trigger
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      run_macos: ${{ steps.check.outputs.run_macos }}
+    steps:
+      - name: Decide whether macOS CI should run
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run_macos=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case ",$PR_LABELS," in
+            *",run-macos,"*)
+              echo "run_macos=true" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
+          FILES="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --paginate --jq '.[].filename')"
+          if printf '%s\n' "$FILES" | grep -qE '^(native/|src/metal\.sdr$|src/backend\.sdr$|sidra\.toml$)'; then
+            echo "run_macos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_macos=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  test-macos:
+    name: Test (darwin-arm64)
+    needs: detect-macos
+    if: needs.detect-macos.outputs.run_macos == 'true'
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Ensure xz & z3 are installed (macOS)
-        if: runner.os == 'macOS'
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
