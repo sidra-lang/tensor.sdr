@@ -493,6 +493,8 @@ extern noalloc "sdr_tensor_pool_clear" def c_pool_clear(): Void
 extern noalloc "sdr_tensor_pool_stats" def c_pool_stats(out6: ScopedPtr): Void
 extern noalloc "sdr_tensor_zero_bytes" def c_zero_bytes(p: ScopedPtr, nbytes: Int): Void
 
+/// Per-thread statistics for the thread-local bucketed CPU buffer pool.
+/// All counters and cached byte/block totals reflect the calling OS thread only.
 pub data BufPoolStats {
     hits: Int,
     misses: Int,
@@ -502,6 +504,8 @@ pub data BufPoolStats {
     cachedBlocks: Int,
 }
 
+/// Inspect per-thread allocation, reuse, and capacity statistics for the
+/// calling thread's local temporary buffer pool.
 pub def bufPoolStats(): BufPoolStats =
     withStack(48, (sp) -> {
         c_pool_stats(sp);
@@ -515,11 +519,17 @@ pub def bufPoolStats(): BufPoolStats =
         }
     })
 
+/// Free all cached buffers currently held in the calling thread's local
+/// buffer pool back to the system allocator (does not affect other threads).
 pub def clearBufPool(): Void = c_pool_clear()
 
 pub def zeroForeignBuf(fp: ForeignPtr, nbytes: Int): Void =
     if (nbytes > 0) c_zero_bytes(fp, nbytes) else ()
 
+/// Allocate a CPU byte buffer of at least `nbytes` bytes (using the calling
+/// thread's local bucketed buffer pool for `nbytes >= 4096`).
+/// Note: returned memory is **not guaranteed to be zero-initialized**; callers
+/// must overwrite the full buffer or use `zerosOn` / `zeroForeignBuf`.
 pub def allocBuf(_dev: Device, nbytes: Int): ForeignPtr = {
     let req = if (nbytes > 0) nbytes else 4;
     if (req < 4096) {
@@ -1062,14 +1072,19 @@ pub def findActiveTape(inputs: List Tensor): Option Tape = {
     cellGet(best)
 }
 
+/// Return `true` when `t` is bound to the active recording tape `tpOpt` and
+/// therefore requires reverse-mode gradient computation. Returns `false` for
+/// constants (`nodeId < 0`), paused tapes, ended tapes, or tensors from other tapes.
 pub def tapeNeedsGrad(tpOpt: Option Tape, t: Tensor): Bool = match tpOpt {
     None -> false,
-    Some(tp) ->
-        if (t.nodeId < 0) false
+    Some(tp) -> {
+        let rec = tp.recording;
+        if (t.nodeId < 0 || !@rec) false
         else match resolveRawTape(t.tapeRef) {
             None -> false,
             Some(rawTp) -> followTapeRedirect(rawTp).id == tp.id,
-        },
+        }
+    },
 }
 
 pub def snapshotTapeVersions(tp: Tape): ImmArray Int = {

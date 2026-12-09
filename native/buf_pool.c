@@ -96,6 +96,10 @@ static uint32_t size_to_bucket(size_t nbytes, size_t *out_cap) {
         return 0;
     }
     if (nbytes > SDR_POOL_MAX_BLOCK) {
+        if (nbytes > SIZE_MAX - 128) {
+            *out_cap = nbytes;
+            return UINT32_MAX;
+        }
         size_t aligned = (nbytes + 63) & ~(size_t)63;
         *out_cap = aligned;
         return UINT32_MAX;
@@ -149,12 +153,16 @@ void *sdr_tensor_pool_release_ptr(void) {
 }
 
 void *sdr_tensor_pool_alloc(int64_t nbytes_i64, int64_t *out_cap) {
+    if (nbytes_i64 > INT64_MAX - 128) {
+        if (out_cap) *out_cap = 0;
+        return NULL;
+    }
     size_t req = nbytes_i64 > 0 ? (size_t)nbytes_i64 : 64;
     size_t cap = 0;
     uint32_t b = size_to_bucket(req, &cap);
     if (out_cap) *out_cap = (int64_t)cap;
 
-    SdrTlsPool *pool = get_tls_pool_create();
+    SdrTlsPool *pool = b < SDR_POOL_NUM_BUCKETS ? get_tls_pool_create() : get_tls_pool_existing();
     if (b < SDR_POOL_NUM_BUCKETS && pool && !pool->in_op && pool->buckets[b]) {
         pool->in_op = 1;
         SdrBufHdr *hdr = pool->buckets[b];

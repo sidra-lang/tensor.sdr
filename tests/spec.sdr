@@ -1399,6 +1399,55 @@ def testConstInputSkipGrad(): Result Void String = {
         sumAll(y)
     });
     let _ = assertTrue("const_rhs_div_mutation_caught", errContains(mutDiv, "in-place"))?;
+
+    // Shared tensor reused across multiple ops (`mul`, `matmul`, `catAxis`) with constant mixing
+    let xSq0 = randnOn([4, 4], 1121, 0.35, Cpu);
+    let cCat = randnOn([4, 3], 1122, 0.35, Cpu);
+    let cOutW = randnOn([4, 11], 1123, 0.35, Cpu);
+    let (lSelfRef, gSelfRef) = valueAndGrad([xSq0, cCat, cOutW], (ps: List Tensor) -> match ps {
+        Cons(px, Cons(pc, Cons(pw, Nil))) -> {
+            let mm = matmul(px, px);
+            let sq = mul(px, px);
+            let cat3 = catAxis([add(mm, sq), pc, px], 1);
+            sumAll(mul(cat3, pw))
+        },
+        _ -> zeros([1]),
+    });
+    let (lSelfSkip, gSelfSkip) = valueAndGrad(xSq0, (px) -> {
+        let mm = matmul(px, px);
+        let sq = mul(px, px);
+        let cat3 = catAxis([add(mm, sq), cCat, px], 1);
+        sumAll(mul(cat3, cOutW))
+    });
+    let _ = assertTrue("const_skip_self_reuse_loss", absF(lSelfRef - lSelfSkip) < 1.0e-5)?;
+    let _ = assertTrue("const_skip_self_reuse_grad", match gSelfRef {
+        Cons(gxRef, _) -> maxAbsDiff(gSelfSkip, gxRef) < 1.0e-5,
+        _ -> false,
+    })?;
+
+    // Nested `valueAndGrad` + `checkpoint` capturing outer param + constant input
+    let xCk0 = randnOn([3, 4], 1124, 0.35, Cpu);
+    let wOut0 = randnOn([3, 4], 1125, 0.35, Cpu);
+    let cCk = randnOn([3, 4], 1126, 0.35, Cpu);
+    let (_, gOuterDirect) = valueAndGrad([xCk0, wOut0], (ps: List Tensor) -> match ps {
+        Cons(px, Cons(pw, Nil)) -> sumAll(mul(add(px, cCk), pw)),
+        _ -> zeros([1]),
+    });
+    let innerGrads = cell Nil;
+    let (_, gOuterCk) = valueAndGrad([xCk0, wOut0], (ps: List Tensor) -> match ps {
+        Cons(px, Cons(pw, Nil)) -> {
+            let (_, gi) = valueAndGrad(px, (u) -> sumAll(mul(add(u, cCk), pw)));
+            innerGrads <- [gi];
+            checkpoint(px, (u) -> sumAll(mul(add(u, cCk), pw)))
+        },
+        _ -> zeros([1]),
+    });
+    let nestedCkOk = match (gOuterDirect, gOuterCk, @innerGrads) {
+        (Cons(dxD, Cons(dwD, Nil)), Cons(dxC, Cons(dwC, Nil)), Cons(dxIn, Nil)) ->
+            maxAbsDiff(dxC, dxD) < 1.0e-5 && maxAbsDiff(dwC, dwD) < 1.0e-5 && maxAbsDiff(dxIn, dxD) < 1.0e-5,
+        _ -> false,
+    };
+    let _ = assertTrue("const_skip_nested_and_checkpoint", nestedCkOk)?;
     Ok(())
 }
 
@@ -1437,6 +1486,25 @@ def testMetalKernelParity(): Result Void String =
         let m3a = randnOn([3, 7, 13], 2105, 0.4, Cpu);
         let m3b = randnOn([1, 7, 1], 2106, 0.4, Cpu);
         let _ = assertTrue("metal_bcast_3d_mid_fwd", maxAbsDiff(add(toDevice(m3a, dev), toDevice(m3b, dev)), add(m3a, m3b)) < 1.0e-5)?;
+        // True 3D middle-axis broadcast hitting `k_bcast_3d_mid`: [3, 5, 7] op [3, 1, 7] and swapped
+        let k3Full = randnOn([3, 5, 7], 2120, 0.45, Cpu);
+        let k3Mid = addScalar(abs(randnOn([3, 1, 7], 2121, 0.35, Cpu)), 0.5);
+        let k3FullG = toDevice(k3Full, dev);
+        let k3MidG = toDevice(k3Mid, dev);
+        let (lK3C, gK3C) = valueAndGrad([k3Full, k3Mid], (ps: List Tensor) -> match ps {
+            Cons(u, Cons(v, Nil)) -> sumAll(add(sub(mul(u, v), divT(u, v)), add(v, u))),
+            _ -> zeros([1]),
+        });
+        let (lK3G, gK3G) = valueAndGrad([k3FullG, k3MidG], (ps: List Tensor) -> match ps {
+            Cons(u, Cons(v, Nil)) -> sumAll(add(sub(mul(u, v), divT(u, v)), add(v, u))),
+            _ -> zeros([1]),
+        });
+        let _ = assertTrue("metal_k_bcast_3d_mid_loss", absF(lK3C - lK3G) < 1.0e-4)?;
+        let _ = assertTrue("metal_k_bcast_3d_mid_bwd", match (gK3C, gK3G) {
+            (Cons(cu, Cons(cv, Nil)), Cons(gu, Cons(gv, Nil))) ->
+                maxAbsDiff(gu, cu) < 1.0e-5 && maxAbsDiff(gv, cv) < 1.0e-5,
+            _ -> false,
+        })?;
         let s1 = fromList([1], [2.25]);
         let _ = assertTrue("metal_bcast_vec_scalar", maxAbsDiff(mul(toDevice(m3a, dev), toDevice(s1, dev)), mul(m3a, s1)) < 1.0e-5)?;
         let _ = assertTrue("metal_bcast_single_elem", maxAbsDiff(add(toDevice(s1, dev), toDevice(s1, dev)), add(s1, s1)) < 1.0e-5)?;
@@ -1545,6 +1613,71 @@ def testMetalKernelParity(): Result Void String =
             maxAbsDiff(mNextG.qW, mNextC.qW) < 1.0e-5 &&
             maxAbsDiff(mNextG.kW, mNextC.kW) < 1.0e-5 &&
             maxAbsDiff(mNextG.bias, mNextC.bias) < 1.0e-5)?;
+
+        // (f) Additional Metal kernel corner paths:
+        // - maxAxis tied max backward
+        let tieX = fromList([2, 4], [5.0, 5.0, 1.0, 5.0, 2.0, 3.0, 3.0, 1.0]);
+        let tieW = fromList([2, 1], [1.5, -0.75]);
+        let (_, gTieC) = valueAndGrad(tieX, (x) -> sumAll(mul(maxAxis(x, 1, true), tieW)));
+        let (_, gTieG) = valueAndGrad(toDevice(tieX, dev), (x) -> sumAll(mul(maxAxis(x, 1, true), toDevice(tieW, dev))));
+        let _ = assertTrue("metal_max_axis_tied_bwd", maxAbsDiff(gTieG, gTieC) < 1.0e-5)?;
+
+        // - l2NormLast zero-vector row backward (epsilon floor, no NaN)
+        let zL2 = fromList([2, 4], [0.0, 0.0, 0.0, 0.0, 3.0, 4.0, 0.0, 0.0]);
+        let wL2 = fromList([2, 4], [1.0, 2.0, -1.0, 0.5, 0.25, -0.5, 1.0, 2.0]);
+        let (_, gL2C) = valueAndGrad(zL2, (x) -> sumAll(mul(l2NormLast(x, 1.0e-6), wL2)));
+        let (_, gL2G) = valueAndGrad(toDevice(zL2, dev), (x) -> sumAll(mul(l2NormLast(x, 1.0e-6), toDevice(wL2, dev))));
+        let _ = assertTrue("metal_l2norm_zero_vec_bwd", maxAbsDiff(gL2G, gL2C) < 1.0e-5)?;
+
+        // - dim > 256 (513) reductions & normalizations (layerNorm, logSumExpLast, sumAxis)
+        let bigX = randnOn([2, 513], 2122, 0.4, Cpu);
+        let bigW = randnOn([513], 2123, 0.5, Cpu);
+        let bigB = randnOn([513], 2124, 0.3, Cpu);
+        let (bigLC, bigGC) = valueAndGrad([bigX, bigW, bigB], (ps: List Tensor) -> match ps {
+            Cons(x, Cons(w, Cons(b, Nil))) ->
+                add(add(sumAll(layerNorm(x, w, b, 1.0e-5)), sumAll(logSumExpLast(x))),
+                    add(sumAll(sumAxis(x, 1, false)), sumAll(sumAxis(x, 0, false)))),
+            _ -> zeros([1]),
+        });
+        let (bigLG, bigGG) = valueAndGrad([toDevice(bigX, dev), toDevice(bigW, dev), toDevice(bigB, dev)], (ps: List Tensor) -> match ps {
+            Cons(x, Cons(w, Cons(b, Nil))) ->
+                add(add(sumAll(layerNorm(x, w, b, 1.0e-5)), sumAll(logSumExpLast(x))),
+                    add(sumAll(sumAxis(x, 1, false)), sumAll(sumAxis(x, 0, false)))),
+            _ -> zeros([1]),
+        });
+        let _ = assertTrue("metal_dim513_loss", absF(bigLC - bigLG) < 1.0e-2)?;
+        let _ = assertTrue("metal_dim513_bwd", match (bigGC, bigGG) {
+            (Cons(cx, Cons(cw, Cons(cb, Nil))), Cons(gx, Cons(gw, Cons(gb, Nil)))) ->
+                maxAbsDiff(gx, cx) < 1.0e-5 && maxAbsDiff(gw, cw) < 1.0e-5 && maxAbsDiff(gb, cb) < 1.0e-5,
+            _ -> false,
+        })?;
+
+        // - sumAll multi-stage n > 65536 ([257, 257] = 66049) fwd & bwd
+        let n66k = randnOn([257, 257], 2125, 0.1, Cpu);
+        let (s66LC, s66GC) = valueAndGrad(n66k, (x) -> sumAll(mul(x, n66k)));
+        let n66kG = toDevice(n66k, dev);
+        let (s66LG, s66GG) = valueAndGrad(n66kG, (x) -> sumAll(mul(x, n66kG)));
+        let _ = assertTrue("metal_sumall_gt65536_loss", absF(s66LC - s66LG) < 1.0e-2)?;
+        let _ = assertTrue("metal_sumall_gt65536_bwd", maxAbsDiff(s66GG, s66GC) < 1.0e-5)?;
+
+        // - > 16-dim alternating broadcast fallback (17 dims, cannot coalesce <= 16)
+        let sh17A = [2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2];
+        let sh17B = [1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1];
+        let a17 = randnOn(sh17A, 2126, 0.2, Cpu);
+        let b17 = randnOn(sh17B, 2127, 0.2, Cpu);
+        let (_, g17C) = valueAndGrad([a17, b17], (ps: List Tensor) -> match ps {
+            Cons(u, Cons(v, Nil)) -> sumAll(mul(u, v)),
+            _ -> zeros([1]),
+        });
+        let (_, g17G) = valueAndGrad([toDevice(a17, dev), toDevice(b17, dev)], (ps: List Tensor) -> match ps {
+            Cons(u, Cons(v, Nil)) -> sumAll(mul(u, v)),
+            _ -> zeros([1]),
+        });
+        let _ = assertTrue("metal_gt16d_bcast_fallback", match (g17C, g17G) {
+            (Cons(ca, Cons(cb, Nil)), Cons(ga, Cons(gb, Nil))) ->
+                maxAbsDiff(ga, ca) < 1.0e-4 && maxAbsDiff(gb, cb) < 1.0e-4,
+            _ -> false,
+        })?;
         Ok(())
     }
 
@@ -1662,6 +1795,68 @@ def testBufPoolThreadSafetyAndBounds(): Result Void String = {
     };
     clearBufPool();
     let _ = assertTrue("pool_multithread_deterministic", mtOk)?;
+
+    // 4. Dirty pool + k==0 GEMM & zero-numel unbroadcastRaw regression
+    let _ = scrubStack(64);
+    trim();
+    trim();
+    clearBufPool();
+    {
+        // Dirty 16 KiB ([64, 64]), 8 KiB ([2, 32, 32]), and 4 KiB ([1, 1024]) buckets
+        let _ = allocBatchAndDrop(4, 4096);
+        let _ = allocBatchAndDrop(4, 2048);
+        let _ = allocBatchAndDrop(4, 1024);
+        ()
+    };
+    let _ = scrubStack(64);
+    trim();
+    trim();
+    let mmK0 = matmul(ones([64, 0]), ones([0, 64]));
+    let _ = assertTrue("pool_dirty_matmul_k0_zeroed", absF(item(sumAll(abs(mmK0)))) == 0.0)?;
+    let (_, gMmNtK0) = valueAndGrad(ones([64, 16]), (px) -> sumAll(matmulNT(px, zeros([0, 16]))));
+    let _ = assertTrue("pool_dirty_matmulNT_bwd_k0_zeroed", absF(item(sumAll(abs(gMmNtK0)))) == 0.0)?;
+    let bgK0 = bgemm(ones([2, 32, 0]), ones([2, 0, 32]));
+    let bgNtK0 = bgemmNT(ones([2, 32, 0]), ones([2, 32, 0]));
+    let _ = assertTrue("pool_dirty_bgemm_k0_zeroed",
+        absF(item(sumAll(abs(bgK0)))) == 0.0 && absF(item(sumAll(abs(bgNtK0)))) == 0.0)?;
+    let (_, gUnb0) = valueAndGrad(ones([1, 1024]), (p) -> sumAll(add(zeros([0, 1024]), p)));
+    let _ = assertTrue("pool_dirty_unbroadcast_g0_zeroed", absF(item(sumAll(abs(gUnb0)))) == 0.0)?;
+
+    // 5. > 64 MiB oversized bypass & per-thread TLS isolation
+    let _ = scrubStack(64);
+    trim();
+    trim();
+    clearBufPool();
+    {
+        let huge = ones([17000000]);
+        let _ = getAt(huge, 0);
+        ()
+    };
+    let _ = scrubStack(64);
+    trim();
+    trim();
+    let sHuge = bufPoolStats();
+    let _ = assertTrue("pool_oversized_68mb_not_cached", sHuge.cachedBlocks == 0 && sHuge.cachedBytes == 0)?;
+
+    clearBufPool();
+    let tlsH = spawn(() -> {
+        clearBufPool();
+        let _ = allocBatchAndDrop(4, 2048);
+        let _ = scrubStack(64);
+        trim();
+        trim();
+        let ws = bufPoolStats();
+        let ok = ws.returns > 0 && ws.cachedBlocks > 0;
+        clearBufPool();
+        ok
+    });
+    let tlsOk = match waitAll([tlsH]) {
+        Cons(v, Nil) -> v,
+        _ -> false,
+    };
+    let sMainAfterWorker = bufPoolStats();
+    let _ = assertTrue("pool_tls_worker_isolated", tlsOk && sMainAfterWorker.cachedBlocks == 0 && sMainAfterWorker.cachedBytes == 0)?;
+    clearBufPool();
     Ok(())
 }
 

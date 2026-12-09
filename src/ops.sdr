@@ -7,7 +7,7 @@ use std.vec.{vecNew, vecPush, vecGet}
 use std.str.intToStr
 use tensor.backend.{Device, Cpu, devId, sgemmCpu, bgemmCpu}
 use tensor.cpu.{
-    cpuCopyAt, cpuBinopSame, cpuScale, cpuAddScalar, cpuPowScalarFwd, cpuPowScalarBwd,
+    cpuFill, cpuCopyAt, cpuBinopSame, cpuScale, cpuAddScalar, cpuPowScalarFwd, cpuPowScalarBwd,
     cpuClampFwd, cpuClampBwd, cpuLeakyReluFwd, cpuLeakyReluBwd,
     cpuBcastVecScalar, cpuBcast2dRow, cpuBcast2dCol, cpuBcast3dMid,
     cpuReduceAllToBuf, cpuReduce2dOuter, cpuReduce2dInner, cpuReduce3dMid, cpuReduce3dOuterInner,
@@ -163,7 +163,9 @@ def dispatchCpuBcastBinop(op: Int, outSh: List Int, aSh: List Int, bSh: List Int
 }
 
 def dispatchCpuBcastReduceSum(srcSh: List Int, targetSh: List Int, g: Tensor, out: Tensor): Void =
-    if (out.numel == 1) {
+    if (out.numel == 0) ()
+    else if (g.numel == 0) cpuFill(out.buf, out.numel, floatToF32(0.0))
+    else if (out.numel == 1) {
         cpuReduceAllToBuf(g.buf, out.buf, g.numel)
     } else {
         let stList = broadcastStrides(targetSh, srcSh);
