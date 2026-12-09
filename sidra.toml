@@ -7,7 +7,7 @@ tests = ["tests/spec.sdr"]
 json = { git = "github.com/sidra-lang/json.sdr", version = "0.2.0" }
 
 [target.native]
-c_sources = ["native/cuda_weak_stubs.c"]
+c_sources = ["native/cuda_weak_stubs.c", "native/buf_pool.c"]
 c_flags = ["-O2"]
 
 [[target.native.when]]

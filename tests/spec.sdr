@@ -11,6 +11,7 @@ use std.list.{listLen}
 use std.str.{strContains}
 use std.task.{spawn, waitAll}
 use sys.fs.removeFile
+use sys.gc.trim
 use sys.io.eprintLn
 use sys.proc.exit
 
@@ -20,14 +21,16 @@ use tensor.cuda.{cudaDeviceCount, cudaComputeCap, cudaBf16NativeSupported, cudaF
 use tensor.tensor.{
     Tensor, Bf16Weight, Fp8Weight, toBf16Weight, bf16WeightFromRawBytes, bf16WeightToTensor,
     toFp8Weight, bf16ToFp8Weight, fp8WeightToTensor, fp8WeightScale,
-    fromList, fromI32List, fromI32ListOn, randnOn, zeros, zerosOn, ones, fullOn, toDevice, getAt, item,
+    fromList, fromI32List, fromI32ListOn, randnOn, zeros, zerosOn, zerosLike, ones, fullOn, arange, toDevice, getAt, item,
     detach, toList, toImmArray, fromImmArray, fromImmArrayOn, customVjp,
-    shapeProd, shapeEq, normalizeAxis, tryBroadcastShape, broadcastStrides, axpyInPlace
+    shapeProd, shapeEq, normalizeAxis, tryBroadcastShape, broadcastStrides, axpyInPlace,
+    bufPoolStats, clearBufPool, tapeNeedsGrad
 }
 use tensor.ops.{
-    add, sub, mul, divT, scale, addScalar, silu, gelu, sigmoid, tanh, exp, log, square, clamp, softplus, reshape,
-    rmsNorm, layerNorm, l2NormLast, softmax, logSumExpLast, rope, transpose2d,
+    add, sub, mul, divT, scale, addScalar, powScalar, leakyRelu, silu, gelu, sigmoid, tanh, exp, log, abs, square, clamp, softplus, reshape,
+    rmsNorm, layerNorm, l2NormLast, softmax, logSumExpLast, logSoftmax, rope, transpose2d,
     crossEntropy, crossEntropyIgnore, fusedLinearCrossEntropyChunked, mseLoss, matmul, matmulNT,
+    bgemm, bgemmNT, embedding,
     matmulNTBf16, matmulNTFp8,
     sliceAxis, chunkAxis, catAxis, padAxis, sumAll, sumAxis, maxAxis, meanAxis, meanAll, l2NormFloat,
     safeDivRows, checkPositiveDim
@@ -1265,6 +1268,403 @@ def testRound2AstraRegressions(): Result Void String = {
     Ok(())
 }
 
+def maxAbsDiff(a: Tensor, b: Tensor): Float = {
+    let aCpu = toDevice(a, Cpu);
+    let bCpu = toDevice(b, Cpu);
+    let i = cell 0;
+    let mx = cell 0.0;
+    while (@i < aCpu.numel) {
+        let d = absF(getAt(aCpu, @i) - getAt(bCpu, @i));
+        if (d > @mx) mx <- d else ();
+        i <- @i + 1
+    };
+    @mx
+}
+
+data DualModel : Params {
+    qW: Tensor,
+    kW: Tensor,
+    bias: Tensor,
+}
+
+def evalDualLoss(m: DualModel, qConst: Tensor, kConst: Tensor): Tensor = {
+    let qProj = add(matmulNT(qConst, m.qW), m.bias);
+    let kProj = add(matmulNT(kConst, m.kW), m.bias);
+    let qNorm = l2NormLast(clamp(silu(qProj), -2.0, 2.0), 1.0e-5);
+    let kNorm = l2NormLast(clamp(silu(kProj), -2.0, 2.0), 1.0e-5);
+    let logits = matmulNT(qNorm, kNorm);
+    let lse = logSumExpLast(logits);
+    let comb = catAxis([qNorm, kNorm], 1);
+    add(sumAll(lse), scale(sumAll(sumAxis(comb, 1, false)), 0.1))
+}
+
+data FullTrackedModel : Params {
+    cX: Tensor,
+    cW: Tensor,
+    cBias: Tensor,
+    cB3a: Tensor,
+    cB3b: Tensor,
+    cH: Tensor,
+    pA: Tensor,
+    pB: Tensor,
+    pC: Tensor,
+    pB3: Tensor,
+    pH: Tensor,
+}
+
+// 12. Constant-input AD skip-grad equivalence & mutation safety tests
+def testConstInputSkipGrad(): Result Void String = {
+    let cX = randnOn([3, 5], 1101, 0.4, Cpu);
+    let cW = randnOn([7, 5], 1102, 0.4, Cpu);
+    let cBias = randnOn([1, 7], 1103, 0.4, Cpu);
+    let cB3a = randnOn([2, 3, 4], 1104, 0.4, Cpu);
+    let cB3b = randnOn([2, 5, 4], 1105, 0.4, Cpu);
+    let cH = randnOn([4, 5], 1106, 0.4, Cpu);
+    let tgts = fromI32List([4], [0, 2, -100, 1]);
+
+    let pA0 = randnOn([3, 5], 1111, 0.4, Cpu);
+    let pB0 = randnOn([7, 5], 1112, 0.4, Cpu);
+    let pC0 = addScalar(abs(randnOn([1, 7], 1113, 0.3, Cpu)), 0.5);
+    let pB30 = randnOn([2, 4, 3], 1114, 0.4, Cpu);
+    let pH0 = randnOn([4, 5], 1115, 0.4, Cpu);
+
+    // Untracked constants have nodeId < 0 outside tape
+    let _ = assertTrue("const_tapeNeedsGrad_none", !tapeNeedsGrad(None, cX))?;
+
+    let fwdWithConsts = (pa: Tensor, pb: Tensor, pc: Tensor, pb3: Tensor, ph: Tensor,
+                         ax: Tensor, aw: Tensor, ab: Tensor, ab3a: Tensor, ab3b: Tensor, ah: Tensor) -> {
+        let m1 = matmulNT(ax, pb);
+        let m2 = matmulNT(pa, aw);
+        let m3 = matmul(pa, transpose2d(aw));
+        let m4 = matmul(ax, transpose2d(pb));
+        let b1 = bgemm(ab3a, pb3);
+        let b2 = bgemm(pb3, ab3a);
+        let b3 = bgemmNT(ab3a, ab3b);
+        let b4 = bgemmNT(ab3b, ab3a);
+        let e1 = add(mul(m1, pc), divT(sub(m2, ab), addScalar(abs(pc), 0.5)));
+        let e2 = add(mul(ab, m3), divT(sub(ab, m4), addScalar(abs(ab), 0.5)));
+        let catM = catAxis([ax, pa, cX], 1);
+        let lce1 = fusedLinearCrossEntropyChunked(ah, pb, tgts, -100, 2);
+        let lce2 = fusedLinearCrossEntropyChunked(ph, aw, tgts, -100, 2);
+        let s1 = add(add(sumAll(e1), sumAll(e2)), add(add(sumAll(b1), sumAll(b2)), add(sumAll(b3), sumAll(b4))));
+        add(add(s1, sumAll(catM)), add(lce1, lce2))
+    };
+
+    let fullRef = FullTrackedModel {
+        cX: cX, cW: cW, cBias: cBias, cB3a: cB3a, cB3b: cB3b, cH: cH,
+        pA: pA0, pB: pB0, pC: pC0, pB3: pB30, pH: pH0,
+    };
+    let (lossRef, gRef) = valueAndGrad(fullRef, (m: FullTrackedModel) ->
+        fwdWithConsts(m.pA, m.pB, m.pC, m.pB3, m.pH, m.cX, m.cW, m.cBias, m.cB3a, m.cB3b, m.cH)
+    );
+    let partialOnly = FullTrackedModel {
+        cX: detach(cX), cW: detach(cW), cBias: detach(cBias),
+        cB3a: detach(cB3a), cB3b: detach(cB3b), cH: detach(cH),
+        pA: pA0, pB: pB0, pC: pC0, pB3: pB30, pH: pH0,
+    };
+    let (_, gDet) = valueAndGrad(partialOnly, (m: FullTrackedModel) ->
+        fwdWithConsts(m.pA, m.pB, m.pC, m.pB3, m.pH, cX, cW, cBias, cB3a, cB3b, cH)
+    );
+    // Also check real Params with ONLY p* fields so c* have nodeId < 0
+    let (lossSkip, gSkipList) = valueAndGrad([pA0, pB0, pC0, pB30, pH0], (ps: List Tensor) -> match ps {
+        Cons(pa, Cons(pb, Cons(pc, Cons(pb3, Cons(ph, Nil))))) ->
+            fwdWithConsts(pa, pb, pc, pb3, ph, cX, cW, cBias, cB3a, cB3b, cH),
+        _ -> zeros([1]),
+    });
+    let _ = assertTrue("const_skip_loss_eq", absF(lossRef - lossSkip) < 1.0e-5)?;
+    let _ = assertTrue("const_skip_detached_zero_unused", absF(item(sumAll(abs(gDet.cX)))) < 1.0e-6)?;
+    let checkRes = match gSkipList {
+        Cons(gpa, Cons(gpb, Cons(gpc, Cons(gpb3, Cons(gph, Nil))))) ->
+            maxAbsDiff(gpa, gRef.pA) < 1.0e-5 &&
+            maxAbsDiff(gpb, gRef.pB) < 1.0e-5 &&
+            maxAbsDiff(gpc, gRef.pC) < 1.0e-5 &&
+            maxAbsDiff(gpb3, gRef.pB3) < 1.0e-5 &&
+            maxAbsDiff(gph, gRef.pH) < 1.0e-5,
+        _ -> false,
+    };
+    let _ = assertTrue("const_skip_grad_exact_parity", checkRes)?;
+
+    // Mutation of untracked RHS in mul/divT must still be caught by version guard
+    let constRhs = fromList([2], [2.0, 3.0]);
+    let mutMul = tryValueAndGrad(fromList([2], [4.0, 5.0]), (p) -> {
+        let y = mul(p, constRhs);
+        axpyInPlace(1.0, ones([2]), constRhs);
+        sumAll(y)
+    });
+    let _ = assertTrue("const_rhs_mul_mutation_caught", errContains(mutMul, "in-place"))?;
+    let constDivRhs = fromList([2], [2.0, 4.0]);
+    let mutDiv = tryValueAndGrad(fromList([2], [4.0, 5.0]), (p) -> {
+        let y = divT(p, constDivRhs);
+        axpyInPlace(1.0, ones([2]), constDivRhs);
+        sumAll(y)
+    });
+    let _ = assertTrue("const_rhs_div_mutation_caught", errContains(mutDiv, "in-place"))?;
+    Ok(())
+}
+
+// 13. Full Metal MSL kernel parity vs CPU (edge shapes, bwd, and DualTower step)
+def testMetalKernelParity(): Result Void String =
+    if (!metalAvailable()) Ok(())
+    else {
+        let dev = Metal(0);
+
+        // (a) Broadcast binops + unbroadcastRaw (1D scalar, 2D row/col, 3D mid, 4D ND, non-aligned, single, empty)
+        let a4 = randnOn([2, 1, 5, 1], 2101, 0.5, Cpu);
+        let b4 = randnOn([1, 4, 1, 7], 2102, 0.5, Cpu);
+        let b4Pos = addScalar(abs(b4), 0.6);
+        let a4G = toDevice(a4, dev);
+        let b4PosG = toDevice(b4Pos, dev);
+        let (l4C, g4C) = valueAndGrad([a4, b4Pos], (ps: List Tensor) -> match ps {
+            Cons(u, Cons(v, Nil)) -> sumAll(divT(sub(mul(add(u, v), v), u), v)),
+            _ -> zeros([1]),
+        });
+        let (l4G, g4G) = valueAndGrad([a4G, b4PosG], (ps: List Tensor) -> match ps {
+            Cons(u, Cons(v, Nil)) -> sumAll(divT(sub(mul(add(u, v), v), u), v)),
+            _ -> zeros([1]),
+        });
+        let _ = assertTrue("metal_bcast_4d_loss", absF(l4C - l4G) < 1.0e-4)?;
+        let bcastOk = match (g4C, g4G) {
+            (Cons(ca, Cons(cb, Nil)), Cons(ga, Cons(gb, Nil))) ->
+                maxAbsDiff(ga, ca) < 1.0e-5 && maxAbsDiff(gb, cb) < 1.0e-5,
+            _ -> false,
+        };
+        let _ = assertTrue("metal_bcast_4d_unbroadcast_bwd", bcastOk)?;
+
+        // 2D row/col, 3D mid, 1-element vec-scalar, single [1], empty [0] / [2,0,3]
+        let r2 = randnOn([1, 13], 2103, 0.4, Cpu);
+        let c2 = randnOn([7, 1], 2104, 0.4, Cpu);
+        let _ = assertTrue("metal_bcast_2d_fwd", maxAbsDiff(mul(toDevice(r2, dev), toDevice(c2, dev)), mul(r2, c2)) < 1.0e-5)?;
+        let m3a = randnOn([3, 7, 13], 2105, 0.4, Cpu);
+        let m3b = randnOn([1, 7, 1], 2106, 0.4, Cpu);
+        let _ = assertTrue("metal_bcast_3d_mid_fwd", maxAbsDiff(add(toDevice(m3a, dev), toDevice(m3b, dev)), add(m3a, m3b)) < 1.0e-5)?;
+        let s1 = fromList([1], [2.25]);
+        let _ = assertTrue("metal_bcast_vec_scalar", maxAbsDiff(mul(toDevice(m3a, dev), toDevice(s1, dev)), mul(m3a, s1)) < 1.0e-5)?;
+        let _ = assertTrue("metal_bcast_single_elem", maxAbsDiff(add(toDevice(s1, dev), toDevice(s1, dev)), add(s1, s1)) < 1.0e-5)?;
+        let empty1d = zeros([0]);
+        let empty3d = zeros([2, 0, 3]);
+        let _ = assertTrue("metal_empty_add", maxAbsDiff(add(toDevice(empty1d, dev), toDevice(empty1d, dev)), empty1d) == 0.0)?;
+        let _ = assertTrue("metal_empty_sum_axis1", shapeEq(sumAxis(toDevice(empty3d, dev), 1, false).shape, [2, 3]))?;
+
+        // (b) Scalar & activation ops (addScalar, powScalar, clamp, leakyRelu) fwd + bwd
+        let eIn = addScalar(abs(randnOn([3, 7, 13], 2107, 0.4, Cpu)), 0.3);
+        let eInSigned = randnOn([3, 7, 13], 2108, 0.8, Cpu);
+        let (actLC, actGC) = valueAndGrad([eIn, eInSigned], (ps: List Tensor) -> match ps {
+            Cons(u, Cons(v, Nil)) ->
+                add(sumAll(addScalar(powScalar(u, 1.75), 0.25)), sumAll(leakyRelu(clamp(v, -0.5, 0.6), 0.2))),
+            _ -> zeros([1]),
+        });
+        let (actLG, actGG) = valueAndGrad([toDevice(eIn, dev), toDevice(eInSigned, dev)], (ps: List Tensor) -> match ps {
+            Cons(u, Cons(v, Nil)) ->
+                add(sumAll(addScalar(powScalar(u, 1.75), 0.25)), sumAll(leakyRelu(clamp(v, -0.5, 0.6), 0.2))),
+            _ -> zeros([1]),
+        });
+        let _ = assertTrue("metal_scalar_act_loss", absF(actLC - actLG) < 1.0e-4)?;
+        let actOk = match (actGC, actGG) {
+            (Cons(c0, Cons(c1, Nil)), Cons(g0, Cons(g1, Nil))) ->
+                maxAbsDiff(g0, c0) < 1.0e-5 && maxAbsDiff(g1, c1) < 1.0e-5,
+            _ -> false,
+        };
+        let _ = assertTrue("metal_scalar_act_bwd", actOk)?;
+
+        // (c) Reductions: sumAll, sumAxis (axes 0,1,2 + keepDim), maxAxis, logSumExpLast, logSoftmax, layerNorm, l2NormLast
+        let x3 = randnOn([3, 7, 13], 2109, 0.6, Cpu);
+        let lnW = randnOn([13], 2110, 0.5, Cpu);
+        let lnB = randnOn([13], 2111, 0.3, Cpu);
+        let (redLC, redGC) = valueAndGrad([x3, lnW, lnB], (ps: List Tensor) -> match ps {
+            Cons(x, Cons(w, Cons(b, Nil))) -> {
+                let s0 = sumAll(sumAxis(x, 0, false));
+                let s1 = sumAll(mul(sumAxis(x, 1, true), x));
+                let mx2 = sumAll(maxAxis(x, 2, false));
+                let lsm = sumAll(logSoftmax(x));
+                let ln = sumAll(layerNorm(x, w, b, 1.0e-5));
+                let l2 = sumAll(l2NormLast(x, 1.0e-6));
+                add(add(add(s0, s1), add(mx2, lsm)), add(ln, l2))
+            },
+            _ -> zeros([1]),
+        });
+        let (redLG, redGG) = valueAndGrad([toDevice(x3, dev), toDevice(lnW, dev), toDevice(lnB, dev)], (ps: List Tensor) -> match ps {
+            Cons(x, Cons(w, Cons(b, Nil))) -> {
+                let s0 = sumAll(sumAxis(x, 0, false));
+                let s1 = sumAll(mul(sumAxis(x, 1, true), x));
+                let mx2 = sumAll(maxAxis(x, 2, false));
+                let lsm = sumAll(logSoftmax(x));
+                let ln = sumAll(layerNorm(x, w, b, 1.0e-5));
+                let l2 = sumAll(l2NormLast(x, 1.0e-6));
+                add(add(add(s0, s1), add(mx2, lsm)), add(ln, l2))
+            },
+            _ -> zeros([1]),
+        });
+        let _ = assertTrue("metal_reductions_loss", absF(redLC - redLG) < 1.0e-3)?;
+        let redOk = match (redGC, redGG) {
+            (Cons(cx, Cons(cw, Cons(cb, Nil))), Cons(gx, Cons(gw, Cons(gb, Nil)))) ->
+                maxAbsDiff(gx, cx) < 1.0e-5 && maxAbsDiff(gw, cw) < 1.0e-5 && maxAbsDiff(gb, cb) < 1.0e-5,
+            _ -> false,
+        };
+        let _ = assertTrue("metal_reductions_bwd", redOk)?;
+
+        // (d) sliceAxis, catAxis, cloneTensor, JIT fallback materializeNode on Metal
+        let cPart = randnOn([3, 4, 13], 2112, 0.4, Cpu);
+        let (_, gSliceCatC) = valueAndGrad(x3, (x) -> {
+            let sl = sliceAxis(x, 1, 2, 3);
+            let ct = catAxis([cPart, sl], 1);
+            sumAll(jit1(ct, (z) -> scale(clamp(addScalar(z, 0.5), -1.0, 1.5), 1.0)))
+        });
+        let (_, gSliceCatG) = valueAndGrad(toDevice(x3, dev), (x) -> {
+            let sl = sliceAxis(x, 1, 2, 3);
+            let ct = catAxis([toDevice(cPart, dev), sl], 1);
+            sumAll(jit1(ct, (z) -> scale(clamp(addScalar(z, 0.5), -1.0, 1.5), 1.0)))
+        });
+        let _ = assertTrue("metal_slice_cat_jit_bwd", maxAbsDiff(gSliceCatG, gSliceCatC) < 1.0e-5)?;
+
+        // (e) Complete DualTower training step (Metal vs CPU parity on loss, grads, updated params)
+        let qC = randnOn([4, 17], 2113, 0.3, Cpu);
+        let kC = randnOn([4, 13], 2114, 0.3, Cpu);
+        let mC = DualModel {
+            qW: randnOn([11, 17], 2115, 0.25, Cpu),
+            kW: randnOn([11, 13], 2116, 0.25, Cpu),
+            bias: randnOn([1, 11], 2117, 0.1, Cpu),
+        };
+        let mG = DualModel {
+            qW: toDevice(mC.qW, dev),
+            kW: toDevice(mC.kW, dev),
+            bias: toDevice(mC.bias, dev),
+        };
+        let qG = toDevice(qC, dev);
+        let kG = toDevice(kC, dev);
+        let (stepLC, stepGC) = valueAndGrad(mC, (m: DualModel) -> evalDualLoss(m, qC, kC));
+        let (stepLG, stepGG) = valueAndGrad(mG, (m: DualModel) -> evalDualLoss(m, qG, kG));
+        let _ = assertTrue("metal_dualtower_loss", absF(stepLC - stepLG) < 1.0e-4)?;
+        let _ = assertTrue("metal_dualtower_grads",
+            maxAbsDiff(stepGG.qW, stepGC.qW) < 1.0e-5 &&
+            maxAbsDiff(stepGG.kW, stepGC.kW) < 1.0e-5 &&
+            maxAbsDiff(stepGG.bias, stepGC.bias) < 1.0e-5)?;
+        let opt = defaultAdamW(0.01);
+        let (mNextC, _) = adamwStep(opt, adamwInit(mC), mC, stepGC);
+        let (mNextG, _) = adamwStep(opt, adamwInit(mG), mG, stepGG);
+        let _ = assertTrue("metal_dualtower_adamw_params",
+            maxAbsDiff(mNextG.qW, mNextC.qW) < 1.0e-5 &&
+            maxAbsDiff(mNextG.kW, mNextC.kW) < 1.0e-5 &&
+            maxAbsDiff(mNextG.bias, mNextC.bias) < 1.0e-5)?;
+        Ok(())
+    }
+
+// 14. Thread-local bucketed temporary buffer pool: reuse, zero-init, bounds & concurrency
+def runPoolWorker(seed: Int): Float = {
+    clearBufPool();
+    let acc = cell 0.0;
+    let i = cell 0;
+    let x = randnOn([64, 64], seed, 0.2, Cpu);
+    let w = randnOn([64, 64], seed + 100, 0.2, Cpu);
+    while (@i < 20) {
+        let (loss, g) = valueAndGrad(w, (pw) -> sumAll(mul(matmulNT(x, pw), addScalar(zeros([64, 64]), 1.0))));
+        acc <- @acc + loss + item(sumAll(g)) * 0.01;
+        if (@i % 5 == 4) trim() else ();
+        i <- @i + 1
+    };
+    trim();
+    clearBufPool();
+    @acc
+}
+
+def scrubStack(depth: Int): Int =
+    if (depth <= 0) 0 else 1 + scrubStack(depth - 1)
+
+def allocBatchAndDrop(nBlocks: Int, elems: Int): Int = {
+    let keep = cell Nil;
+    let i = cell 0;
+    while (@i < nBlocks) {
+        let t = addScalar(ones([elems]), intToFloat(@i));
+        keep <- Cons(t, @keep);
+        i <- @i + 1
+    };
+    listLen(@keep)
+}
+
+def testBufPoolThreadSafetyAndBounds(): Result Void String = {
+    clearBufPool();
+    let s0 = bufPoolStats();
+    let _ = assertTrue("pool_clear_empty", s0.cachedBytes == 0 && s0.cachedBlocks == 0)?;
+
+    // 1. Dirty intermediate buffers must be zero-initialized on reuse via zeros/zerosOn/zerosLike
+    {
+        let dirty = addScalar(ones([1024]), 41.0);
+        let _ = item(sumAll(dirty));
+        ()
+    };
+    trim();
+    trim();
+    let sAfterTrim = bufPoolStats();
+    let _ = assertTrue("pool_recycled_after_trim", sAfterTrim.returns > 0)?;
+    let hitsBefore = sAfterTrim.hits;
+    let z1 = zeros([1024]);
+    let z2 = zerosLike(z1);
+    let sAfterZero = bufPoolStats();
+    let _ = assertTrue("pool_zero_reuse_hit", sAfterZero.hits > hitsBefore)?;
+    let _ = assertTrue("pool_zero_clean",
+        maxAbsDiff(z1, addScalar(zeros([1]), 0.0) * ones([1024])) == 0.0 &&
+        absF(item(sumAll(abs(z1)))) == 0.0 &&
+        absF(item(sumAll(abs(z2)))) == 0.0)?;
+
+    // Dirty 16 KiB buffer then shorter-list fromI32ListOn([64, 64], [1, 2], Cpu)
+    {
+        let bigDirty = addScalar(ones([4096]), 77.0);
+        let _ = item(sumAll(bigDirty));
+        ()
+    };
+    trim();
+    trim();
+    let ids = fromI32ListOn([64, 64], [1, 2], Cpu);
+    let table = arange(8);
+    let emb = embedding(table, ids);
+    let _ = assertTrue("pool_i32_short_tail_zeroed", absF(item(sumAll(emb)) - 3.0) < 1.0e-6)?;
+
+    // 2. Same-size bucket cap (16) & per-thread total byte cap (128 MiB)
+    let _ = scrubStack(64);
+    trim();
+    trim();
+    clearBufPool();
+    let evBucketBefore = bufPoolStats().evictions;
+    let _ = assertTrue("pool_alloc_batch_32", allocBatchAndDrop(32, 2048) == 32)?;
+    let _ = scrubStack(64);
+    trim();
+    trim();
+    let sCap = bufPoolStats();
+    let _ = assertTrue("pool_bucket_cap_16_blocks", sCap.cachedBlocks <= 16)?;
+    let _ = assertTrue("pool_bucket_cap_16_evictions", sCap.evictions > evBucketBefore)?;
+
+    clearBufPool();
+    let evBigBefore = bufPoolStats().evictions;
+    // 20 x 8 MiB = 160 MiB > 128 MiB per-thread cache limit
+    let _ = assertTrue("pool_alloc_batch_big", allocBatchAndDrop(20, 2097152) == 20)?;
+    let _ = scrubStack(64);
+    trim();
+    trim();
+    let sBig = bufPoolStats();
+    let _ = assertTrue("pool_total_cap_bytes", sBig.cachedBytes <= 128 * 1024 * 1024)?;
+    let _ = assertTrue("pool_total_cap_evictions", sBig.evictions > evBigBefore)?;
+    clearBufPool();
+    let sDone = bufPoolStats();
+    let _ = assertTrue("pool_clear_resets", sDone.cachedBytes == 0 && sDone.cachedBlocks == 0)?;
+
+    // 3. Multi-threaded deterministic concurrent pool stress
+    let refVal = runPoolWorker(3101);
+    let t0 = spawn(() -> runPoolWorker(3101));
+    let t1 = spawn(() -> runPoolWorker(3101));
+    let t2 = spawn(() -> runPoolWorker(3101));
+    let t3 = spawn(() -> runPoolWorker(3101));
+    let mtOk = match waitAll([t0, t1, t2, t3]) {
+        Cons(v0, Cons(v1, Cons(v2, Cons(v3, Nil)))) ->
+            absF(v0 - refVal) < 1.0e-3 &&
+            absF(v1 - refVal) < 1.0e-3 &&
+            absF(v2 - refVal) < 1.0e-3 &&
+            absF(v3 - refVal) < 1.0e-3,
+        _ -> false,
+    };
+    clearBufPool();
+    let _ = assertTrue("pool_multithread_deterministic", mtOk)?;
+    Ok(())
+}
+
 def runAll(): Result Void String = {
     let _ = testBroadcasting()?;
     let _ = testUniversalOps()?;
@@ -1281,6 +1681,9 @@ def runAll(): Result Void String = {
     let _ = testLowPrecisionWeights()?;
     let _ = testParallelAutodiff()?;
     let _ = testRound2AstraRegressions()?;
+    let _ = testConstInputSkipGrad()?;
+    let _ = testMetalKernelParity()?;
+    let _ = testBufPoolThreadSafetyAndBounds()?;
     Ok(())
 }
 
