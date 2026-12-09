@@ -670,14 +670,18 @@ pub def matmul(a0: Tensor, b0: Tensor): Tensor = {
     })
 }
 
+def allocMaybeZeroOn(sh: List Int, dev: Device, needZero: Bool): Tensor =
+    if (needZero) zerosOn(sh, dev) else allocTensorOn(sh, dev)
+
 pub def matmulNT(x0: Tensor, w0: Tensor): Tensor = {
     let x = materializeSymbolic(x0);
     let w = materializeSymbolic(w0);
     let outDim = dimAt(w.shape, 0);
     let inDim = dimAt(w.shape, 1);
     let rows = requireDivRows("matmulNT", x.numel, inDim);
+    let partial = rows * inDim < x.numel;
     let outShape = replaceLastDim(x.shape, outDim);
-    let out = allocTensorOn(outShape, x.device);
+    let out = allocMaybeZeroOn(outShape, x.device, partial);
     dispatchSgemm(false, true, rows, outDim, inDim, x, w, out);
     let xd = detach(x);
     let wd = detach(w);
@@ -686,7 +690,7 @@ pub def matmulNT(x0: Tensor, w0: Tensor): Tensor = {
     let needW = tapeNeedsGrad(tpOpt, w);
     customVjp([x, w], out, (g: Tensor) -> {
         let gx = if (needX) {
-            let t = allocTensorOn(xd.shape, g.device);
+            let t = allocMaybeZeroOn(xd.shape, g.device, partial);
             dispatchSgemm(false, false, rows, inDim, outDim, g, wd, t);
             t
         } else g;
@@ -1288,14 +1292,15 @@ pub def rmsNorm(x0: Tensor, w0: Tensor, eps: Float): Tensor = {
     let w = materializeSymbolic(w0);
     let dim = w.numel;
     let rows = requireDivRows("rmsNorm", x.numel, dim);
-    let out = allocTensorOn(x.shape, x.device);
+    let partial = rows * dim < x.numel;
+    let out = allocMaybeZeroOn(x.shape, x.device, partial);
     if (isCuda(x.device)) cudaRmsNormFwd(devId(x.device), x.buf, w.buf, out.buf, rows, dim, eps)
     else if (isMetal(x.device)) metalRmsNormFwd(x.gpuBuf, w.gpuBuf, out.gpuBuf, rows, dim, eps)
     else cpuRmsNormFwd(x.buf, w.buf, out.buf, rows, dim, eps);
     let xd = detach(x);
     let wd = detach(w);
     customVjp([x, w], out, (g: Tensor) -> {
-        let gx = allocTensorOn(xd.shape, g.device);
+        let gx = allocMaybeZeroOn(xd.shape, g.device, partial);
         let gw = allocTensorOn(wd.shape, g.device);
         if (isCuda(g.device)) cudaRmsNormBwd(devId(g.device), xd.buf, wd.buf, g.buf, gx.buf, gw.buf, rows, dim, eps)
         else if (isMetal(g.device)) metalRmsNormBwd(xd.gpuBuf, wd.gpuBuf, g.gpuBuf, gx.gpuBuf, gw.gpuBuf, rows, dim, eps)
@@ -1310,7 +1315,8 @@ pub def layerNorm(x0: Tensor, w0: Tensor, b0: Tensor, eps: Float): Tensor = {
     let b = materializeSymbolic(b0);
     let dim = w.numel;
     let rows = requireDivRows("layerNorm", x.numel, dim);
-    let out = allocTensorOn(x.shape, x.device);
+    let partial = rows * dim < x.numel;
+    let out = allocMaybeZeroOn(x.shape, x.device, partial);
     if (isCuda(x.device)) cudaLayerNormFwd(devId(x.device), x.buf, w.buf, b.buf, out.buf, rows, dim, eps)
     else if (isMetal(x.device)) metalLayerNormFwd(x.gpuBuf, w.gpuBuf, b.gpuBuf, out.gpuBuf, rows, dim, eps)
     else cpuLayerNormFwd(x.buf, w.buf, b.buf, out.buf, rows, dim, eps);
@@ -1318,7 +1324,7 @@ pub def layerNorm(x0: Tensor, w0: Tensor, b0: Tensor, eps: Float): Tensor = {
     let wd = detach(w);
     let bSh = b.shape;
     customVjp([x, w, b], out, (g: Tensor) -> {
-        let gx = allocTensorOn(xd.shape, g.device);
+        let gx = allocMaybeZeroOn(xd.shape, g.device, partial);
         let gw = allocTensorOn(wd.shape, g.device);
         let gb = allocTensorOn(bSh, g.device);
         if (isCuda(g.device)) cudaLayerNormBwd(devId(g.device), xd.buf, wd.buf, g.buf, gx.buf, gw.buf, gb.buf, rows, dim, eps)

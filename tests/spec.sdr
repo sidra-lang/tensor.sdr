@@ -1822,6 +1822,19 @@ def testBufPoolThreadSafetyAndBounds(): Result Void String = {
     let (_, gUnb0) = valueAndGrad(ones([1, 1024]), (p) -> sumAll(add(zeros([0, 1024]), p)));
     let _ = assertTrue("pool_dirty_unbroadcast_g0_zeroed", absF(item(sumAll(abs(gUnb0)))) == 0.0)?;
 
+    // Dirty 16 KiB bucket then non-divisible rmsNorm/layerNorm ([64, 64] with [24], tail 4080..4095)
+    let _ = scrubStack(64);
+    trim();
+    trim();
+    let _ = allocBatchAndDrop(4, 4096);
+    let _ = scrubStack(64);
+    trim();
+    trim();
+    let rnDirty = rmsNorm(ones([64, 64]), ones([24]), 1.0e-5);
+    let lnDirty = layerNorm(ones([64, 64]), ones([24]), zeros([24]), 1.0e-5);
+    let _ = assertTrue("pool_dirty_rmsnorm_tail_zeroed", absF(getAt(rnDirty, 4080)) == 0.0 && absF(getAt(rnDirty, 4095)) == 0.0)?;
+    let _ = assertTrue("pool_dirty_layernorm_tail_zeroed", absF(getAt(lnDirty, 4080)) == 0.0 && absF(getAt(lnDirty, 4095)) == 0.0)?;
+
     // 5. > 64 MiB oversized bypass & per-thread TLS isolation
     let _ = scrubStack(64);
     trim();
