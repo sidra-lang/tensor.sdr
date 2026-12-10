@@ -3,6 +3,7 @@
 
 use std.generic
 use std.option.{Option, Some, None}
+use tensor.cpu.{cpuFill, cpuScale}
 
 pub data Device : Eq {
     Cpu,
@@ -55,13 +56,20 @@ def c_cblas_sgemm(
 def c_dlopen(path: String, flags: Int): Option Ptr = c_raw_dlopen(path, intToI32(flags))
 def c_dlclose(h: Ptr): Int = i32ToInt(c_raw_dlclose(h))
 
+def zeroOrScaleC(c: ForeignPtr, beta: Float32, total: Int): Void =
+    if (total <= 0) ()
+    else if (beta == floatToF32(0.0)) cpuFill(c, total, floatToF32(0.0))
+    else if (beta != floatToF32(1.0)) cpuScale(c, beta, c, total)
+    else ()
+
 pub def sgemmCpu(
     transA: Bool, transB: Bool,
     m: Int, n: Int, k: Int,
     alpha: Float32, a: ForeignPtr, b: ForeignPtr,
     beta: Float32, c: ForeignPtr
 ): Void =
-    if (m <= 0 || n <= 0 || k <= 0) ()
+    if (m <= 0 || n <= 0) ()
+    else if (k <= 0) zeroOrScaleC(c, beta, m * n)
     else {
         let ta = if (transA) 112 else 111;
         let tb = if (transB) 112 else 111;
@@ -76,7 +84,8 @@ pub def bgemmCpu(
     alpha: Float32, a: ForeignPtr, b: ForeignPtr,
     beta: Float32, c: ForeignPtr
 ): Void =
-    if (batch <= 0 || m <= 0 || n <= 0 || k <= 0) ()
+    if (batch <= 0 || m <= 0 || n <= 0) ()
+    else if (k <= 0) zeroOrScaleC(c, beta, batch * m * n)
     else {
         let ta = if (transA) 112 else 111;
         let tb = if (transB) 112 else 111;

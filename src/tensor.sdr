@@ -6,6 +6,7 @@ use std.list.{listLen, listNth, listRev}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet, vecSet}
 use std.sync.{AtomicInt, atomicNew, atomicAdd}
 use sys.gc.tryDeref
+use sys.ffi.{foreignAlloc, foreignNew, withStack, readI64Le}
 use tensor.backend.{Device, Cpu, Cuda, Metal, devKind, devId, cudaAvailable, autoDevice}
 use tensor.cpu.{
     cpuFill, cpuCopy, cpuRandn, cpuAxpy, cpuBinopSame, cpuUnaryFwd,
@@ -13,7 +14,10 @@ use tensor.cpu.{
     cpuAdamwStep,
     cpuF32ToBf16, cpuBf16ToF32, cpuQuantizeFp8E4M3, cpuDequantizeFp8E4M3
 }
-use tensor.metal.{metalAvailable, metalAllocShared, metalSync, metalScaleOrAxpy, metalBinopSame, metalUnaryFwd}
+use tensor.metal.{
+    metalAvailable, metalAllocShared, metalSync, metalCopy, metalScaleOrAxpy, metalBinopSame,
+    metalUnaryFwd, metalAddScalar, metalPowScalarFwd, metalClampFwd, metalLeakyReluFwd
+}
 use tensor.cuda.{
     cudaAllocBuf, cudaAllocBf16, cudaAllocFp8, cudaZero, cudaSync, cudaH2d, cudaD2h, cudaD2d,
     cudaFill, cudaCopy, cudaRandn, cudaAxpy, cudaBinopSame, cudaUnaryFwd,
@@ -180,7 +184,8 @@ def materializeNode(tr: JitTrace, nid: Int): Tensor =
                         let out: Tensor = allocTensorOn(ma.shape, ma.device);
                         if (out.numel > 0) {
                             if (isCuda(ma.device)) cudaAddScalar(devId(ma.device), ma.buf, sc, out.buf, ma.numel)
-                            else { syncDevice(ma.device); cpuAddScalar(ma.buf, sc, out.buf, ma.numel) }
+                            else if (isMetal(ma.device)) metalAddScalar(ma.gpuBuf, out.gpuBuf, sc, ma.numel)
+                            else cpuAddScalar(ma.buf, sc, out.buf, ma.numel)
                         } else ();
                         out
                     },
@@ -190,7 +195,8 @@ def materializeNode(tr: JitTrace, nid: Int): Tensor =
                         let out: Tensor = allocTensorOn(ma.shape, ma.device);
                         if (out.numel > 0) {
                             if (isCuda(ma.device)) cudaPowScalarFwd(devId(ma.device), ma.buf, sc, out.buf, ma.numel)
-                            else { syncDevice(ma.device); cpuPowScalarFwd(ma.buf, sc, out.buf, ma.numel) }
+                            else if (isMetal(ma.device)) metalPowScalarFwd(ma.gpuBuf, out.gpuBuf, sc, ma.numel)
+                            else cpuPowScalarFwd(ma.buf, sc, out.buf, ma.numel)
                         } else ();
                         out
                     },
@@ -201,7 +207,8 @@ def materializeNode(tr: JitTrace, nid: Int): Tensor =
                         let out: Tensor = allocTensorOn(ma.shape, ma.device);
                         if (out.numel > 0) {
                             if (isCuda(ma.device)) cudaClampFwd(devId(ma.device), ma.buf, lo, hi, out.buf, ma.numel)
-                            else { syncDevice(ma.device); cpuClampFwd(ma.buf, lo, hi, out.buf, ma.numel) }
+                            else if (isMetal(ma.device)) metalClampFwd(ma.gpuBuf, out.gpuBuf, lo, hi, ma.numel)
+                            else cpuClampFwd(ma.buf, lo, hi, out.buf, ma.numel)
                         } else ();
                         out
                     },
@@ -211,7 +218,8 @@ def materializeNode(tr: JitTrace, nid: Int): Tensor =
                         let out: Tensor = allocTensorOn(ma.shape, ma.device);
                         if (out.numel > 0) {
                             if (isCuda(ma.device)) cudaLeakyReluFwd(devId(ma.device), ma.buf, sc, out.buf, ma.numel)
-                            else { syncDevice(ma.device); cpuLeakyReluFwd(ma.buf, sc, out.buf, ma.numel) }
+                            else if (isMetal(ma.device)) metalLeakyReluFwd(ma.gpuBuf, out.gpuBuf, sc, ma.numel)
+                            else cpuLeakyReluFwd(ma.buf, sc, out.buf, ma.numel)
                         } else ();
                         out
                     },
@@ -479,8 +487,63 @@ pub def packI32List(xs: List Int): ForeignPtr = {
 // Allocation, Creation & Device Transfer
 // ============================================================================
 
-pub def allocBuf(_dev: Device, nbytes: Int64): ForeignPtr =
-    foreignPtrAlloc(if (nbytes > intToI64(0)) nbytes else intToI64(4))
+extern noalloc "sdr_tensor_pool_alloc" def c_pool_alloc(nbytes: Int, outCap: ScopedPtr): Option Ptr
+extern noalloc "sdr_tensor_pool_release_ptr" def c_pool_release_ptr(): Ptr
+extern noalloc "sdr_tensor_pool_clear" def c_pool_clear(): Void
+extern noalloc "sdr_tensor_pool_stats" def c_pool_stats(out6: ScopedPtr): Void
+extern noalloc "sdr_tensor_zero_bytes" def c_zero_bytes(p: ScopedPtr, nbytes: Int): Void
+
+/// Per-thread statistics for the thread-local bucketed CPU buffer pool.
+/// All counters and cached byte/block totals reflect the calling OS thread only.
+pub data BufPoolStats {
+    hits: Int,
+    misses: Int,
+    returns: Int,
+    evictions: Int,
+    cachedBytes: Int,
+    cachedBlocks: Int,
+}
+
+/// Inspect per-thread allocation, reuse, and capacity statistics for the
+/// calling thread's local temporary buffer pool.
+pub def bufPoolStats(): BufPoolStats =
+    withStack(48, (sp) -> {
+        c_pool_stats(sp);
+        BufPoolStats {
+            hits: readI64Le(sp, 0),
+            misses: readI64Le(sp, 8),
+            returns: readI64Le(sp, 16),
+            evictions: readI64Le(sp, 24),
+            cachedBytes: readI64Le(sp, 32),
+            cachedBlocks: readI64Le(sp, 40),
+        }
+    })
+
+/// Free all cached buffers currently held in the calling thread's local
+/// buffer pool back to the system allocator (does not affect other threads).
+pub def clearBufPool(): Void = c_pool_clear()
+
+pub def zeroForeignBuf(fp: ForeignPtr, nbytes: Int): Void =
+    if (nbytes > 0) c_zero_bytes(fp, nbytes) else ()
+
+/// Allocate a CPU byte buffer of at least `nbytes` bytes (using the calling
+/// thread's local bucketed buffer pool for `nbytes >= 4096`).
+/// Note: returned memory is **not guaranteed to be zero-initialized**; callers
+/// must overwrite the full buffer or use `zerosOn` / `zeroForeignBuf`.
+pub def allocBuf(_dev: Device, nbytes: Int): ForeignPtr = {
+    let req = if (nbytes > 0) nbytes else 4;
+    if (req < 4096) {
+        foreignAlloc(req)
+    } else {
+        withStack(8, (capSp) -> match c_pool_alloc(req, capSp) {
+            Some(userPtr) -> {
+                let cap = readI64Le(capSp, 0);
+                foreignNew(userPtr, c_pool_release_ptr(), cap)
+            },
+            None -> foreignAlloc(req),
+        })
+    }
+}
 
 pub verified def isMetal(d: Device): Bool
     ensures r -> r <==> match d { Metal(_) -> true, _ -> false }
@@ -530,8 +593,9 @@ pub def allocTensorOn(sh: List Int, dev: Device): Tensor = {
 pub def zerosOn(sh: List Int, dev: Device): Tensor = {
     let t = allocTensorOn(sh, dev);
     match dev {
-        Cuda(id) -> cudaZero(id, t.buf, intToI64(t.numel) * intToI64(4)),
-        _ -> (),
+        Cuda(id) -> cudaZero(id, t.buf, t.numel * 4),
+        Metal(_) -> if (isMetal(t.device)) () else zeroForeignBuf(t.buf, t.numel * 4),
+        _ -> zeroForeignBuf(t.buf, t.numel * 4),
     };
     t
 }
@@ -598,6 +662,7 @@ pub def fromI32ListOn(sh: List Int, xs: List Int, dev: Device): IntTensor = {
     let n = shapeProd(sh);
     let nb = intToI64(n) * intToI64(4);
     let hostBuf = allocBuf(Cpu, nb);
+    if (nb >= 4096 && listLen(xs) < n) zeroForeignBuf(hostBuf, nb) else ();
     withForeignPtr(hostBuf, (sp) -> {
         let cur = cellNew(xs);
         let i = cellNew(0);
@@ -863,8 +928,12 @@ pub def cloneTensor(t0: Tensor): Tensor = {
             cudaCopy(id, out.buf, t.buf, t.numel);
             out
         },
+        Metal(_) -> {
+            let out = allocTensorOn(t.shape, t.device);
+            metalCopy(t.gpuBuf, out.gpuBuf, t.numel);
+            out
+        },
         _ -> {
-            syncDevice(t.device);
             let out = allocTensorOn(t.shape, t.device);
             cpuCopy(out.buf, t.buf, t.numel);
             out
@@ -1001,6 +1070,21 @@ pub def findActiveTape(inputs: List Tensor): Option Tape = {
         }
     };
     cellGet(best)
+}
+
+/// Return `true` when `t` is bound to the active recording tape `tpOpt` and
+/// therefore requires reverse-mode gradient computation. Returns `false` for
+/// constants (`nodeId < 0`), paused tapes, ended tapes, or tensors from other tapes.
+pub def tapeNeedsGrad(tpOpt: Option Tape, t: Tensor): Bool = match tpOpt {
+    None -> false,
+    Some(tp) -> {
+        let rec = tp.recording;
+        if (t.nodeId < 0 || !@rec) false
+        else match resolveRawTape(t.tapeRef) {
+            None -> false,
+            Some(rawTp) -> followTapeRedirect(rawTp).id == tp.id,
+        }
+    },
 }
 
 pub def snapshotTapeVersions(tp: Tape): ImmArray Int = {
