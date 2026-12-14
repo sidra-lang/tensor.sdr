@@ -12,8 +12,8 @@ use tensor.cpu.{
     cpuBcastVecScalar, cpuBcast2dRow, cpuBcast2dCol, cpuBcast3dMid,
     cpuReduceAllToBuf, cpuReduce2dOuter, cpuReduce2dInner, cpuReduce3dMid, cpuReduce3dOuterInner,
     cpuBcastBinop, cpuBcastReduceSum, cpuUnaryFwd, cpuUnaryBwd,
-    cpuSliceAxisFwd, cpuSliceAxisBwd, cpuSumAxis, cpuSumAxisBwd, cpuMaxAxis, cpuMaxAxisBwd, cpuSumAll, cpuSumSq,
-    cpuRmsNormFwd, cpuRmsNormBwd, cpuLayerNormFwd, cpuLayerNormBwd,
+    cpuSliceAxisFwd, cpuSliceAxisBwd, cpuSliceInsert, cpuSumAxis, cpuSumAxisBwd, cpuMaxAxis, cpuMaxAxisBwd, cpuSumAll, cpuSumSq,
+    cpuRmsNormFwd, cpuRmsNormBwdEx, cpuLayerNormFwd, cpuLayerNormBwdEx,
     cpuL2NormLastFwd, cpuL2NormLastBwd, cpuSoftmaxFwd, cpuSoftmaxBwd,
     cpuLogSumExpFwd, cpuLogSumExpBwd, cpuCrossEntropyFwd, cpuCrossEntropyBwd,
     cpuEmbeddingFwd, cpuEmbeddingBwd, cpuRope,
@@ -35,7 +35,7 @@ use tensor.cuda.{
 use tensor.tensor.{
     Tensor, IntTensor, Bf16Weight, Fp8Weight, bf16WeightToTensor, fp8WeightToTensor,
     allocTensorOn, fullOn, zerosOn, cloneTensor, detach, item, axpyInPlace,
-    shapeEq, dimAt, normalizeAxis, broadcastShape, broadcastStrides, packI32List,
+    shapeEq, shapeProd, dimAt, normalizeAxis, broadcastShape, broadcastStrides, packI32List,
     customVjp, resolveTape, findActiveTape, tapeNeedsGrad,
     isMetal, isCuda, syncDevice, checkSavedVersion, checkTapeReadVersion,
     IrOp, IrBin, IrUnary, IrScale, IrAddScalar, IrPowScalar, IrClamp, IrLeakyRelu,
@@ -43,7 +43,7 @@ use tensor.tensor.{
 }
 use tensor.metal.{
     metalSgemm, metalBgemm, metalBinopSame, metalScaleOrAxpy,
-    metalUnaryFwd, metalUnaryBwd, metalRmsNormFwd, metalRmsNormBwd,
+    metalUnaryFwd, metalUnaryBwd, metalRmsNormFwd, metalRmsNormBwdEx,
     metalSoftmaxFwd, metalSoftmaxBwd, metalRope,
     metalTranspose2d, metalTranspose0213, metalCausalMaskAdd,
     metalCopy, metalFill, metalFillFromBuf,
@@ -55,7 +55,7 @@ use tensor.metal.{
     metalSliceAxisFwd, metalSliceAxisBwd, metalSliceInsert,
     metalMaxAxisFwd, metalMaxAxisBwd,
     metalL2NormLastFwd, metalL2NormLastBwd,
-    metalLayerNormFwd, metalLayerNormBwd
+    metalLayerNormFwd, metalLayerNormBwdEx
 }
 
 // ============================================================================
@@ -681,7 +681,8 @@ pub def matmulNT(x0: Tensor, w0: Tensor): Tensor = {
     let rows = requireDivRows("matmulNT", x.numel, inDim);
     let partial = rows * inDim < x.numel;
     let outShape = replaceLastDim(x.shape, outDim);
-    let out = allocMaybeZeroOn(outShape, x.device, partial);
+    let outPartial = partial || rows * outDim < shapeProd(outShape);
+    let out = allocMaybeZeroOn(outShape, x.device, outPartial);
     dispatchSgemm(false, true, rows, outDim, inDim, x, w, out);
     let xd = detach(x);
     let wd = detach(w);
@@ -1097,7 +1098,7 @@ pub def catAxis(xs0: List Tensor, axis: Int): Tensor = match xs0 {
                 }
             };
             o
-        } else {
+        } else if (isCuda(first.device)) {
             let o = zerosOn(outSh, first.device);
             let off = cell 0;
             let cur2 = cell xs;
@@ -1106,11 +1107,26 @@ pub def catAxis(xs0: List Tensor, axis: Int): Tensor = match xs0 {
                     Cons(t, r) -> {
                         let len = dimAt(t.shape, ax);
                         let tmp = allocTensorOn(outSh, first.device);
-                        if (isCuda(first.device)) cudaSliceAxisBwd(devId(first.device), t.buf, tmp.buf, outer, outDim, inner, @off, len)
-                        else cpuSliceAxisBwd(t.buf, tmp.buf, outer, outDim, inner, @off, len);
+                        cudaSliceAxisBwd(devId(first.device), t.buf, tmp.buf, outer, outDim, inner, @off, len);
                         axpyInPlace(1.0, tmp, o);
                         off <- @off + len;
                         cur2 <- r
+                    },
+                    Nil -> (),
+                }
+            };
+            o
+        } else {
+            let o = allocTensorOn(outSh, first.device);
+            let off = cell 0;
+            let curC = cell xs;
+            while (match @curC { Nil -> false, _ -> true }) {
+                match @curC {
+                    Cons(t, r) -> {
+                        let len = dimAt(t.shape, ax);
+                        cpuSliceInsert(t.buf, o.buf, outer, outDim, inner, @off, len);
+                        off <- @off + len;
+                        curC <- r
                     },
                     Nil -> (),
                 }
@@ -1299,13 +1315,26 @@ pub def rmsNorm(x0: Tensor, w0: Tensor, eps: Float): Tensor = {
     else cpuRmsNormFwd(x.buf, w.buf, out.buf, rows, dim, eps);
     let xd = detach(x);
     let wd = detach(w);
+    let tpOpt = findActiveTape([x, w]);
+    let needX = tapeNeedsGrad(tpOpt, x);
+    let needW = tapeNeedsGrad(tpOpt, w);
     customVjp([x, w], out, (g: Tensor) -> {
-        let gx = allocMaybeZeroOn(xd.shape, g.device, partial);
-        let gw = allocTensorOn(wd.shape, g.device);
-        if (isCuda(g.device)) cudaRmsNormBwd(devId(g.device), xd.buf, wd.buf, g.buf, gx.buf, gw.buf, rows, dim, eps)
-        else if (isMetal(g.device)) metalRmsNormBwd(xd.gpuBuf, wd.gpuBuf, g.gpuBuf, gx.gpuBuf, gw.gpuBuf, rows, dim, eps)
-        else cpuRmsNormBwd(xd.buf, wd.buf, g.buf, gx.buf, gw.buf, rows, dim, eps);
-        [gx, gw]
+        if (isCuda(g.device)) {
+            let gx = allocMaybeZeroOn(xd.shape, g.device, partial);
+            let gw = allocTensorOn(wd.shape, g.device);
+            cudaRmsNormBwd(devId(g.device), xd.buf, wd.buf, g.buf, gx.buf, gw.buf, rows, dim, eps);
+            [gx, gw]
+        } else if (isMetal(g.device)) {
+            let gx = if (needX) allocMaybeZeroOn(xd.shape, g.device, partial) else g;
+            let gw = if (needW) allocTensorOn(wd.shape, g.device) else g;
+            metalRmsNormBwdEx(xd.gpuBuf, wd.gpuBuf, g.gpuBuf, gx.gpuBuf, gw.gpuBuf, rows, dim, eps, needX, needW);
+            [gx, gw]
+        } else {
+            let gx = if (needX) allocMaybeZeroOn(xd.shape, g.device, partial) else g;
+            let gw = if (needW) allocTensorOn(wd.shape, g.device) else g;
+            cpuRmsNormBwdEx(xd.buf, wd.buf, g.buf, gx.buf, gw.buf, rows, dim, eps, needX, needW);
+            [gx, gw]
+        }
     })
 }
 
@@ -1323,14 +1352,30 @@ pub def layerNorm(x0: Tensor, w0: Tensor, b0: Tensor, eps: Float): Tensor = {
     let xd = detach(x);
     let wd = detach(w);
     let bSh = b.shape;
+    let tpOpt = findActiveTape([x, w, b]);
+    let needX = tapeNeedsGrad(tpOpt, x);
+    let needW = tapeNeedsGrad(tpOpt, w);
+    let needB = tapeNeedsGrad(tpOpt, b);
     customVjp([x, w, b], out, (g: Tensor) -> {
-        let gx = allocMaybeZeroOn(xd.shape, g.device, partial);
-        let gw = allocTensorOn(wd.shape, g.device);
-        let gb = allocTensorOn(bSh, g.device);
-        if (isCuda(g.device)) cudaLayerNormBwd(devId(g.device), xd.buf, wd.buf, g.buf, gx.buf, gw.buf, gb.buf, rows, dim, eps)
-        else if (isMetal(g.device)) metalLayerNormBwd(xd.gpuBuf, wd.gpuBuf, g.gpuBuf, gx.gpuBuf, gw.gpuBuf, gb.gpuBuf, rows, dim, eps)
-        else cpuLayerNormBwd(xd.buf, wd.buf, g.buf, gx.buf, gw.buf, gb.buf, rows, dim, eps);
-        [gx, gw, gb]
+        if (isCuda(g.device)) {
+            let gx = allocMaybeZeroOn(xd.shape, g.device, partial);
+            let gw = allocTensorOn(wd.shape, g.device);
+            let gb = allocTensorOn(bSh, g.device);
+            cudaLayerNormBwd(devId(g.device), xd.buf, wd.buf, g.buf, gx.buf, gw.buf, gb.buf, rows, dim, eps);
+            [gx, gw, gb]
+        } else if (isMetal(g.device)) {
+            let gx = if (needX) allocMaybeZeroOn(xd.shape, g.device, partial) else g;
+            let gw = if (needW) allocTensorOn(wd.shape, g.device) else g;
+            let gb = if (needB) allocTensorOn(bSh, g.device) else g;
+            metalLayerNormBwdEx(xd.gpuBuf, wd.gpuBuf, g.gpuBuf, gx.gpuBuf, gw.gpuBuf, gb.gpuBuf, rows, dim, eps, needX, needW, needB);
+            [gx, gw, gb]
+        } else {
+            let gx = if (needX) allocMaybeZeroOn(xd.shape, g.device, partial) else g;
+            let gw = if (needW) allocTensorOn(wd.shape, g.device) else g;
+            let gb = if (needB) allocTensorOn(bSh, g.device) else g;
+            cpuLayerNormBwdEx(xd.buf, wd.buf, g.buf, gx.buf, gw.buf, gb.buf, rows, dim, eps, needX, needW, needB);
+            [gx, gw, gb]
+        }
     })
 }
 
@@ -1404,6 +1449,7 @@ pub def fusedLinearCrossEntropyChunked(h0: Tensor, w0: Tensor, targets: IntTenso
     let vocab = dimAt(w.shape, 0);
     let dim = dimAt(w.shape, 1);
     let rows = requireDivRows("fusedLinearCrossEntropyChunked", h.numel, dim);
+    let partial = rows * dim < h.numel;
     let dev = h.device;
     let csz = if (chunkRows > 0 && chunkRows < rows) chunkRows else rows;
     let lseChunks = vecNew();
@@ -1440,7 +1486,7 @@ pub def fusedLinearCrossEntropyChunked(h0: Tensor, w0: Tensor, targets: IntTenso
     let needW = tapeNeedsGrad(tpOpt, w);
     customVjp([h, w], out, (g: Tensor) -> {
         let gLoss = item(g);
-        let gh = if (needH) allocTensorOn(hd.shape, dev) else g;
+        let gh = if (needH) allocMaybeZeroOn(hd.shape, dev, partial) else g;
         let gw = if (needW) zerosOn(wd.shape, dev) else g;
         let bLogits = allocTensorOn([csz, vocab], dev);
         let bH = allocTensorOn([csz, dim], dev);

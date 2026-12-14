@@ -21,10 +21,10 @@ use tensor.cuda.{cudaDeviceCount, cudaComputeCap, cudaBf16NativeSupported, cudaF
 use tensor.tensor.{
     Tensor, Bf16Weight, Fp8Weight, toBf16Weight, bf16WeightFromRawBytes, bf16WeightToTensor,
     toFp8Weight, bf16ToFp8Weight, fp8WeightToTensor, fp8WeightScale,
-    fromList, fromI32List, fromI32ListOn, randnOn, zeros, zerosOn, zerosLike, ones, fullOn, arange, toDevice, getAt, item,
+    fromList, fromI32List, fromI32ListOn, randnOn, zeros, zerosOn, zerosLike, ones, onesOn, fullOn, arange, toDevice, syncDevice, getAt, item,
     detach, toList, toImmArray, fromImmArray, fromImmArrayOn, customVjp,
     shapeProd, shapeEq, normalizeAxis, tryBroadcastShape, broadcastStrides, axpyInPlace,
-    bufPoolStats, clearBufPool, tapeNeedsGrad
+    bufPoolStats, clearBufPool, metalBufPoolStats, clearMetalPool, tapeNeedsGrad
 }
 use tensor.ops.{
     add, sub, mul, divT, scale, addScalar, powScalar, leakyRelu, silu, gelu, sigmoid, tanh, exp, log, abs, square, clamp, softplus, reshape,
@@ -1835,6 +1835,67 @@ def testBufPoolThreadSafetyAndBounds(): Result Void String = {
     let _ = assertTrue("pool_dirty_rmsnorm_tail_zeroed", absF(getAt(rnDirty, 4080)) == 0.0 && absF(getAt(rnDirty, 4095)) == 0.0)?;
     let _ = assertTrue("pool_dirty_layernorm_tail_zeroed", absF(getAt(lnDirty, 4080)) == 0.0 && absF(getAt(lnDirty, 4095)) == 0.0)?;
 
+    // Dirty 16 KiB bucket then partial-output matmulNT & partial-row fusedLinearCrossEntropyChunked backward
+    let _ = allocBatchAndDrop(4, 4096);
+    let _ = scrubStack(64);
+    trim();
+    trim();
+    let mmOutPartial = matmulNT(ones([64, 16]), ones([64, 32]));
+    let _ = assertTrue("pool_dirty_matmulNT_partial_out_tail_zeroed",
+        absF(getAt(mmOutPartial, 2048)) == 0.0 && absF(getAt(mmOutPartial, 4095)) == 0.0)?;
+
+    let _ = allocBatchAndDrop(4, 4096);
+    let _ = scrubStack(64);
+    trim();
+    trim();
+    let ceTgt = fromI32List([170], [0, 1, 2, 3]);
+    let (_, gFusedH) = valueAndGrad(ones([64, 64]), (ph) -> fusedLinearCrossEntropyChunked(ph, ones([8, 24]), ceTgt, -100, 64));
+    let _ = assertTrue("pool_dirty_fused_ce_partial_gh_tail_zeroed",
+        absF(getAt(gFusedH, 4080)) == 0.0 && absF(getAt(gFusedH, 4095)) == 0.0)?;
+
+    // Zero-temp CPU catAxis multi-tensor parity across axes 0, 1, 2
+    let cA = randnOn([2, 3, 4], 3120, 0.4, Cpu);
+    let cB = randnOn([2, 5, 4], 3121, 0.4, Cpu);
+    let cC = randnOn([2, 2, 4], 3122, 0.4, Cpu);
+    let cat1 = catAxis([cA, cB, cC], 1);
+    let _ = assertTrue("cpu_cat_zero_temp_roundtrip",
+        maxAbsDiff(sliceAxis(cat1, 1, 0, 3), cA) == 0.0 &&
+        maxAbsDiff(sliceAxis(cat1, 1, 3, 5), cB) == 0.0 &&
+        maxAbsDiff(sliceAxis(cat1, 1, 8, 2), cC) == 0.0)?;
+
+    // Norm const-input AD skip parity (rmsNorm & layerNorm on CPU)
+    let nx = randnOn([12, 37], 3130, 0.3, Cpu);
+    let nw = randnOn([37], 3131, 0.4, Cpu);
+    let nb = randnOn([37], 3132, 0.2, Cpu);
+    let ny = randnOn([12, 37], 3133, 0.3, Cpu);
+    let (_, gRnAll) = valueAndGrad([nx, nw], (ps: List Tensor) -> match ps {
+        Cons(px, Cons(pw, Nil)) -> sumAll(mul(rmsNorm(px, pw, 1.0e-5), ny)),
+        _ -> zeros([1]),
+    });
+    let (_, gRnWOnly) = valueAndGrad(nw, (pw) -> sumAll(mul(rmsNorm(nx, pw, 1.0e-5), ny)));
+    let (_, gRnXOnly) = valueAndGrad(nx, (px) -> sumAll(mul(rmsNorm(px, nw, 1.0e-5), ny)));
+    let _ = assertTrue("ad_skip_rmsnorm_cpu", match gRnAll {
+        Cons(gxRef, Cons(gwRef, Nil)) ->
+            maxAbsDiff(gRnXOnly, gxRef) < 1.0e-6 && maxAbsDiff(gRnWOnly, gwRef) < 1.0e-6,
+        _ -> false,
+    })?;
+    let (_, gLnAll) = valueAndGrad([nx, nw, nb], (ps: List Tensor) -> match ps {
+        Cons(px, Cons(pw, Cons(pb, Nil))) -> sumAll(mul(layerNorm(px, pw, pb, 1.0e-5), ny)),
+        _ -> zeros([1]),
+    });
+    let (_, gLnWBOnly) = valueAndGrad([nw, nb], (ps: List Tensor) -> match ps {
+        Cons(pw, Cons(pb, Nil)) -> sumAll(mul(layerNorm(nx, pw, pb, 1.0e-5), ny)),
+        _ -> zeros([1]),
+    });
+    let (_, gLnXOnly) = valueAndGrad(nx, (px) -> sumAll(mul(layerNorm(px, nw, nb, 1.0e-5), ny)));
+    let _ = assertTrue("ad_skip_layernorm_cpu", match (gLnAll, gLnWBOnly) {
+        (Cons(gxRef, Cons(gwRef, Cons(gbRef, Nil))), Cons(gwOnly, Cons(gbOnly, Nil))) ->
+            maxAbsDiff(gLnXOnly, gxRef) < 1.0e-6 &&
+            maxAbsDiff(gwOnly, gwRef) < 1.0e-6 &&
+            maxAbsDiff(gbOnly, gbRef) < 1.0e-6,
+        _ -> false,
+    })?;
+
     // 5. > 64 MiB oversized bypass & per-thread TLS isolation
     let _ = scrubStack(64);
     trim();
@@ -1873,6 +1934,173 @@ def testBufPoolThreadSafetyAndBounds(): Result Void String = {
     Ok(())
 }
 
+def allocMetalBatchAndDrop(nBlocks: Int, elems: Int): Int = {
+    let dev = Metal(0);
+    let keep = cell Nil;
+    let i = cell 0;
+    while (@i < nBlocks) {
+        let t = addScalar(onesOn([elems], dev), intToFloat(@i) + 11.0);
+        keep <- Cons(t, @keep);
+        i <- @i + 1
+    };
+    syncDevice(dev);
+    listLen(@keep)
+}
+
+// 15. Metal tiled kernels, SIMD-group dynamic-tgSize reductions & GPU-sync-safe Metal buffer pool
+def testMetalPoolAndTiledKernels(): Result Void String =
+    if (!metalAvailable()) Ok(())
+    else {
+        let dev = Metal(0);
+
+        // (a) Multi-chunk tiled layerNorm & rmsNorm backward (rows=200 > 64 triggers stage-2)
+        //     and non-multiple-of-32 dim=37, plus const-input AD skip parity on Metal
+        let x200 = randnOn([200, 37], 4101, 0.35, Cpu);
+        let w37 = randnOn([37], 4102, 0.4, Cpu);
+        let b37 = randnOn([37], 4103, 0.25, Cpu);
+        let y200 = randnOn([200, 37], 4104, 0.3, Cpu);
+        let x200G = toDevice(x200, dev);
+        let w37G = toDevice(w37, dev);
+        let b37G = toDevice(b37, dev);
+        let y200G = toDevice(y200, dev);
+
+        let (_, gLnC) = valueAndGrad([x200, w37, b37], (ps: List Tensor) -> match ps {
+            Cons(px, Cons(pw, Cons(pb, Nil))) -> sumAll(mul(layerNorm(px, pw, pb, 1.0e-5), y200)),
+            _ -> zeros([1]),
+        });
+        let (_, gLnG) = valueAndGrad([x200G, w37G, b37G], (ps: List Tensor) -> match ps {
+            Cons(px, Cons(pw, Cons(pb, Nil))) -> sumAll(mul(layerNorm(px, pw, pb, 1.0e-5), y200G)),
+            _ -> zerosOn([1], dev),
+        });
+        let _ = assertTrue("metal_tiled_ln_bwd_200x37", match (gLnC, gLnG) {
+            (Cons(cx, Cons(cw, Cons(cb, Nil))), Cons(gx, Cons(gw, Cons(gb, Nil)))) ->
+                maxAbsDiff(gx, cx) < 1.0e-5 && maxAbsDiff(gw, cw) < 1.0e-4 && maxAbsDiff(gb, cb) < 1.0e-4,
+            _ -> false,
+        })?;
+
+        let (_, gLnXOnlyG) = valueAndGrad(x200G, (px) -> sumAll(mul(layerNorm(px, w37G, b37G, 1.0e-5), y200G)));
+        let (_, gLnWBOnlyG) = valueAndGrad([w37G, b37G], (ps: List Tensor) -> match ps {
+            Cons(pw, Cons(pb, Nil)) -> sumAll(mul(layerNorm(x200G, pw, pb, 1.0e-5), y200G)),
+            _ -> zerosOn([1], dev),
+        });
+        let _ = assertTrue("metal_ad_skip_ln_bwd", match (gLnC, gLnWBOnlyG) {
+            (Cons(cx, Cons(cw, Cons(cb, Nil))), Cons(gw, Cons(gb, Nil))) ->
+                maxAbsDiff(gLnXOnlyG, cx) < 1.0e-5 && maxAbsDiff(gw, cw) < 1.0e-4 && maxAbsDiff(gb, cb) < 1.0e-4,
+            _ -> false,
+        })?;
+
+        let (_, gRnC) = valueAndGrad([x200, w37], (ps: List Tensor) -> match ps {
+            Cons(px, Cons(pw, Nil)) -> sumAll(mul(rmsNorm(px, pw, 1.0e-5), y200)),
+            _ -> zeros([1]),
+        });
+        let (_, gRnG) = valueAndGrad([x200G, w37G], (ps: List Tensor) -> match ps {
+            Cons(px, Cons(pw, Nil)) -> sumAll(mul(rmsNorm(px, pw, 1.0e-5), y200G)),
+            _ -> zerosOn([1], dev),
+        });
+        let (_, gRnWOnlyG) = valueAndGrad(w37G, (pw) -> sumAll(mul(rmsNorm(x200G, pw, 1.0e-5), y200G)));
+        let (_, gRnXOnlyG) = valueAndGrad(x200G, (px) -> sumAll(mul(rmsNorm(px, w37G, 1.0e-5), y200G)));
+        let _ = assertTrue("metal_tiled_rms_bwd_200x37", match (gRnC, gRnG) {
+            (Cons(cx, Cons(cw, Nil)), Cons(gx, Cons(gw, Nil))) ->
+                maxAbsDiff(gx, cx) < 1.0e-5 && maxAbsDiff(gw, cw) < 1.0e-4 &&
+                maxAbsDiff(gRnXOnlyG, cx) < 1.0e-5 && maxAbsDiff(gRnWOnlyG, cw) < 1.0e-4,
+            _ -> false,
+        })?;
+
+        // (b) Coalesced multi-chunk 2D tiled sumAxis ([3, 200, 37] axis=1 and [1, 300, 64] axis=1)
+        let s3C = randnOn([3, 200, 37], 4105, 0.25, Cpu);
+        let s3W = randnOn([3, 1, 37], 4106, 0.3, Cpu);
+        let (_, gS3C) = valueAndGrad(s3C, (px) -> sumAll(mul(sumAxis(px, 1, true), s3W)));
+        let (_, gS3G) = valueAndGrad(toDevice(s3C, dev), (px) -> sumAll(mul(sumAxis(px, 1, true), toDevice(s3W, dev))));
+        let _ = assertTrue("metal_tiled_sum_axis_3x200x37",
+            maxAbsDiff(sumAxis(toDevice(s3C, dev), 1, true), sumAxis(s3C, 1, true)) < 1.0e-4 &&
+            maxAbsDiff(gS3G, gS3C) < 1.0e-5)?;
+
+        let s1C = randnOn([1, 300, 64], 4107, 0.2, Cpu);
+        let _ = assertTrue("metal_tiled_sum_axis_1x300x64",
+            maxAbsDiff(sumAxis(toDevice(s1C, dev), 1, false), sumAxis(s1C, 1, false)) < 1.0e-4)?;
+
+        // (c) Dynamic pickRowTgSize buckets (dim = 17, 32, 64, 128, 300) for softmax/lse/l2NormLast
+        let dims = [17, 32, 64, 128, 300];
+        let curD = cell dims;
+        while (match @curD { Nil -> false, _ -> true }) {
+            match @curD {
+                Cons(d, r) -> {
+                    let xd = randnOn([7, d], 4110 + d, 0.35, Cpu);
+                    let wd = randnOn([7, d], 4210 + d, 0.35, Cpu);
+                    let (_, gSmC) = valueAndGrad(xd, (px) -> add(sumAll(mul(softmax(px), wd)), add(sumAll(logSumExpLast(px)), sumAll(mul(l2NormLast(px, 1.0e-6), wd)))));
+                    let wdG = toDevice(wd, dev);
+                    let (_, gSmG) = valueAndGrad(toDevice(xd, dev), (px) -> add(sumAll(mul(softmax(px), wdG)), add(sumAll(logSumExpLast(px)), sumAll(mul(l2NormLast(px, 1.0e-6), wdG)))));
+                    let _ = assertTrue("metal_simd_tg_bucket_parity", maxAbsDiff(gSmG, gSmC) < 1.0e-4)?;
+                    curD <- r
+                },
+                Nil -> (),
+            }
+        };
+
+        // (d) Dirty Metal pool zero-init (`zerosOn` small & >=4096) + zero-row norm bwd + pool reuse & clear
+        syncDevice(dev);
+        let _ = scrubStack(64);
+        trim();
+        trim();
+        clearMetalPool();
+        let ms0 = metalBufPoolStats();
+        let _ = assertTrue("metal_pool_clear_empty", ms0.cachedBytes == 0 && ms0.cachedBlocks == 0)?;
+
+        let _ = assertTrue("metal_pool_dirty_batch", allocMetalBatchAndDrop(6, 4096) == 6)?;
+        let _ = scrubStack(64);
+        trim();
+        trim();
+        let msAfter = metalBufPoolStats();
+        let _ = assertTrue("metal_pool_recycled", msAfter.returns > ms0.returns && msAfter.cachedBlocks > 0)?;
+        let hitsBefore = msAfter.hits;
+        let mzBig = zerosOn([4096], dev);
+        let mzSmall = zerosOn([64], dev);
+        let msAfterZero = metalBufPoolStats();
+        let _ = assertTrue("metal_pool_reuse_hit", msAfterZero.hits > hitsBefore)?;
+        let _ = assertTrue("metal_pool_zeros_clean",
+            absF(item(sumAll(abs(mzBig)))) == 0.0 && absF(item(sumAll(abs(mzSmall)))) == 0.0)?;
+
+        // Zero-row norm backward on dirty Metal pool must zero gw & gb
+        let _ = assertTrue("metal_pool_dirty_small", allocMetalBatchAndDrop(4, 32) == 4)?;
+        let _ = scrubStack(64);
+        trim();
+        trim();
+        let (_, gZeroRn) = valueAndGrad(onesOn([32], dev), (pw) -> sumAll(rmsNorm(zerosOn([0, 32], dev), pw, 1.0e-5)));
+        let (_, gZeroLn) = valueAndGrad([onesOn([32], dev), onesOn([32], dev)], (ps: List Tensor) -> match ps {
+            Cons(pw, Cons(pb, Nil)) -> sumAll(layerNorm(zerosOn([0, 32], dev), pw, pb, 1.0e-5)),
+            _ -> zerosOn([1], dev),
+        });
+        let _ = assertTrue("metal_dirty_zero_row_norm_bwd",
+            absF(item(sumAll(abs(gZeroRn)))) == 0.0 && match gZeroLn {
+                Cons(gw, Cons(gb, Nil)) -> absF(item(sumAll(abs(gw)))) == 0.0 && absF(item(sumAll(abs(gb)))) == 0.0,
+                _ -> false,
+            })?;
+
+        // (e) GPU-in-flight pin safety: drop intermediate Metal tensor BEFORE metalSync, allocate same-size
+        //     buffers and overwrite them; in-flight result must remain exact!
+        let baseA = toDevice(randnOn([64, 64], 4301, 0.5, Cpu), dev);
+        let baseB = toDevice(randnOn([64, 64], 4302, 0.5, Cpu), dev);
+        let refOut = add(mul(toDevice(baseA, Cpu), toDevice(baseB, Cpu)), toDevice(baseA, Cpu));
+        let inFlightOut = {
+            let tmp = mul(baseA, baseB);
+            add(tmp, baseA)
+        };
+        let _ = scrubStack(64);
+        trim();
+        trim();
+        // Allocate same-size Metal buffers and fill with poison while `inFlightOut` may still be queued
+        let p1 = fullOn([64, 64], -999.0, dev);
+        let p2 = fullOn([64, 64], 777.0, dev);
+        let _ = add(p1, p2);
+        let _ = assertTrue("metal_pool_inflight_pin_safe", maxAbsDiff(inFlightOut, refOut) < 1.0e-5)?;
+
+        syncDevice(dev);
+        clearMetalPool();
+        let msEnd = metalBufPoolStats();
+        let _ = assertTrue("metal_pool_clear_resets", msEnd.cachedBytes == 0 && msEnd.cachedBlocks == 0)?;
+        Ok(())
+    }
+
 def runAll(): Result Void String = {
     let _ = testBroadcasting()?;
     let _ = testUniversalOps()?;
@@ -1892,6 +2120,7 @@ def runAll(): Result Void String = {
     let _ = testConstInputSkipGrad()?;
     let _ = testMetalKernelParity()?;
     let _ = testBufPoolThreadSafetyAndBounds()?;
+    let _ = testMetalPoolAndTiledKernels()?;
     Ok(())
 }
 
