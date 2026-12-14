@@ -14,7 +14,7 @@ use std.vec.{Vec, vecNew, vecPush, vecClear, vecLen, vecGet}
 use std.map.{Map, mapNew, mapGet, mapInsert, mapClear}
 use std.sync.{MVar, mvarNew, mvarTake, mvarPut}
 use std.actor.{Actor, actorSpawn, actorAsk}
-use sys.ffi.{dlSymDefault, ptrFromInt, withStack, writeI32Le, writeF32Le}
+use sys.ffi.{dlSymDefault, ptrFromInt, withStack, writeI32Le, writeF32Le, readI64Le, offset, foreignNew}
 use std.list.listLen
 
 // ============================================================================
@@ -22,35 +22,50 @@ use std.list.listLen
 // ============================================================================
 
 extern "MTLCreateSystemDefaultDevice" def c_mtl_default_device(): Option Ptr
-extern "objc_getClass" def c_objc_class(name: String): Ptr
-extern "sel_registerName" def c_sel(name: String): Ptr
-extern "objc_autoreleasePoolPush" def c_pool_push(): Ptr
-extern "objc_autoreleasePoolPop" def c_pool_pop(pool: Ptr): Void
+extern noalloc "objc_getClass" def c_objc_class(name: String): Ptr
+extern noalloc "sel_registerName" def c_sel(name: String): Ptr
+extern noalloc "objc_autoreleasePoolPush" def c_pool_push(): Ptr
+extern noalloc "objc_autoreleasePoolPop" def c_pool_pop(pool: Ptr): Void
 
-// Typed ARM64 `objc_msgSend` signatures (no varargs, exact AAPCS64 register ABI)
-extern "objc_msgSend" def msg0(obj: Ptr, sel: Ptr): Ptr
-extern "objc_msgSend" def msg0_v(obj: Ptr, sel: Ptr): Void
-extern "objc_msgSend" def msg1_p(obj: Ptr, sel: Ptr, a: Ptr): Ptr
-extern "objc_msgSend" def msg1_v_p(obj: Ptr, sel: Ptr, a: Ptr): Void
-extern "objc_msgSend" def msg1_str(obj: Ptr, sel: Ptr, s: String): Ptr
-extern "objc_msgSend" def msg2_i64(obj: Ptr, sel: Ptr, a: Int64, b: Int64): Ptr
-extern "objc_msgSend" def msg2_op(obj: Ptr, sel: Ptr, a: Option Ptr, b: Ptr): Ptr
+// Typed ARM64 `objc_msgSend` signatures (no varargs, exact AAPCS64 register ABI).
+// Non-blocking encoding/retain/release calls use `extern noalloc` to avoid
+// per-call `_setjmp` + GC blocking transitions; blocking calls (`waitUntilCompleted`,
+// shader compilation) remain plain `extern`.
+extern noalloc "objc_msgSend" def msg0(obj: Ptr, sel: Ptr): Ptr
+extern noalloc "objc_msgSend" def msg0_v(obj: Ptr, sel: Ptr): Void
+extern "objc_msgSend" def msg0_v_block(obj: Ptr, sel: Ptr): Void
+extern noalloc "objc_msgSend" def msg1_p(obj: Ptr, sel: Ptr, a: Ptr): Ptr
+extern noalloc "objc_msgSend" def msg1_v_p(obj: Ptr, sel: Ptr, a: Ptr): Void
+extern noalloc "objc_msgSend" def msg1_str(obj: Ptr, sel: Ptr, s: String): Ptr
+extern noalloc "objc_msgSend" def msg2_i64(obj: Ptr, sel: Ptr, a: Int64, b: Int64): Ptr
+extern noalloc "objc_msgSend" def msg2_op(obj: Ptr, sel: Ptr, a: Option Ptr, b: Ptr): Ptr
 extern "objc_msgSend" def msg2_po(obj: Ptr, sel: Ptr, a: Ptr, b: Option Ptr): Ptr
 extern "objc_msgSend" def msg2_po_opt(obj: Ptr, sel: Ptr, a: Ptr, b: Option Ptr): Option Ptr
 extern "objc_msgSend" def msg3_poo(obj: Ptr, sel: Ptr, a: Ptr, b: Option Ptr, c: Option Ptr): Ptr
 extern "objc_msgSend" def msg3_poo_opt(obj: Ptr, sel: Ptr, a: Ptr, b: Option Ptr, c: Option Ptr): Option Ptr
-extern "objc_msgSend" def msg3_v_pi64i64(obj: Ptr, sel: Ptr, a: Option Ptr, b: Int64, c: Int64): Void
-extern "objc_msgSend" def msg3_v_spi64i64(obj: Ptr, sel: Ptr, a: ScopedPtr, b: Int64, c: Int64): Void
-extern "objc_msgSend" def msg4_v_pppp(obj: Ptr, sel: Ptr, a: Ptr, b: Ptr, c: Ptr, d: Ptr): Void
-extern "objc_msgSend" def msg4_raw_desc(obj: Ptr, sel: Ptr, rows: Int64, cols: Int64, rowBytes: Int64, dtype: Int32): Ptr
-extern "objc_msgSend" def msg6_raw_bdesc(obj: Ptr, sel: Ptr, rows: Int64, cols: Int64, matrices: Int64, rowBytes: Int64, matBytes: Int64, dtype: Int32): Ptr
-extern "objc_msgSend" def msg2_v_spsp(obj: Ptr, sel: Ptr, a: ScopedPtr, b: ScopedPtr): Void
-extern "objc_msgSend" def msg8_raw_mps_mm(
+extern noalloc "objc_msgSend" def msg3_v_pi64i64(obj: Ptr, sel: Ptr, a: Option Ptr, b: Int64, c: Int64): Void
+extern noalloc "objc_msgSend" def msg3_v_spi64i64(obj: Ptr, sel: Ptr, a: ScopedPtr, b: Int64, c: Int64): Void
+extern noalloc "objc_msgSend" def msg4_v_pppp(obj: Ptr, sel: Ptr, a: Ptr, b: Ptr, c: Ptr, d: Ptr): Void
+extern noalloc "objc_msgSend" def msg4_raw_desc(obj: Ptr, sel: Ptr, rows: Int64, cols: Int64, rowBytes: Int64, dtype: Int32): Ptr
+extern noalloc "objc_msgSend" def msg6_raw_bdesc(obj: Ptr, sel: Ptr, rows: Int64, cols: Int64, matrices: Int64, rowBytes: Int64, matBytes: Int64, dtype: Int32): Ptr
+extern noalloc "objc_msgSend" def msg2_v_spsp(obj: Ptr, sel: Ptr, a: ScopedPtr, b: ScopedPtr): Void
+extern noalloc "objc_msgSend" def msg8_raw_mps_mm(
     obj: Ptr, sel: Ptr,
     dev: Ptr, transL: Int32, transR: Int32,
     resRows: Int64, resCols: Int64, innerCols: Int64,
     alpha: Float, beta: Float
 ): Ptr
+
+// Cross-platform GPU-sync-safe Metal buffer pool (`native/buf_pool.c`)
+extern noalloc "sdr_metal_pool_try_alloc" def c_mtl_pool_try_alloc(nbytes: Int, outCap: ScopedPtr, outContents: ScopedPtr): Option Ptr
+extern noalloc "sdr_metal_pool_register" def c_mtl_pool_register(mtlBuf: Ptr, contents: Ptr, cap: Int, relFn: Ptr, asScratch: Int): Int
+extern noalloc "sdr_metal_pool_try_scratch" def c_mtl_pool_try_scratch(nbytes: Int, outCap: ScopedPtr): Option Ptr
+extern noalloc "sdr_metal_pool_pin" def c_mtl_pool_pin(mtlBuf: Ptr): Void
+extern noalloc "sdr_metal_pool_unpin" def c_mtl_pool_unpin(mtlBuf: Ptr): Void
+extern noalloc "sdr_metal_pool_release" def c_mtl_pool_release(mtlBuf: Ptr): Void
+extern noalloc "sdr_metal_pool_release_ptr" def c_mtl_pool_release_ptr(): Ptr
+extern noalloc "sdr_metal_pool_clear" def c_mtl_pool_clear(): Void
+extern noalloc "sdr_metal_pool_stats" def c_mtl_pool_stats(out6: ScopedPtr): Void
 
 def msg4_desc(obj: Ptr, sel: Ptr, rows: Int64, cols: Int64, rowBytes: Int64, dtype: Int): Ptr =
     msg4_raw_desc(obj, sel, rows, cols, rowBytes, intToI32(dtype))
@@ -125,65 +140,100 @@ verified def mslSource(): String =
     + "  else if (op == 10) { float v2 = v * v; float th = tanh(gc * (v + 0.044715f * v * v2)); gx[i] = g * (0.5f * (1.0f + th) + 0.5f * v * (1.0f - th * th) * gc * (1.0f + 0.134145f * v2)); }\n"
     + "  else gx[i] = v > 0.0f ? g : 0.0f;\n"
     + "}\n"
-    + "struct RmsArgs { int rows; int dim; float eps; };\n"
-    + "kernel void k_rms_fwd(device const float* x [[buffer(0)]], device const float* w [[buffer(1)]], device float* o [[buffer(2)]], constant RmsArgs& a [[buffer(3)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {\n"
-    + "  threadgroup float sh[256];\n"
-    + "  int r = int(gid); if (r >= a.rows) return;\n"
-    + "  device const float* xr = x + r * a.dim; device float* orow = o + r * a.dim;\n"
-    + "  float ss = 0.0f; for (int c = int(tid); c < a.dim; c += 256) ss += xr[c] * xr[c];\n"
-    + "  sh[tid] = ss; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float inv = rsqrt(sh[0] / float(a.dim) + a.eps);\n"
+    + "inline float tg_sum(float v, uint tid, uint tgSize, threadgroup float* sh) {\n"
+    + "  v = simd_sum(v);\n"
+    + "  if (tgSize <= 32) return v;\n"
+    + "  uint nSimds = (tgSize + 31) >> 5;\n"
+    + "  if ((tid & 31) == 0) sh[tid >> 5] = v;\n"
     + "  threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (int c = int(tid); c < a.dim; c += 256) orow[c] = xr[c] * inv * w[c];\n"
+    + "  float res = (tid < nSimds) ? sh[tid] : 0.0f;\n"
+    + "  if (tid < 32) res = simd_sum(res);\n"
+    + "  if (tid == 0) sh[0] = res;\n"
+    + "  threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  float out = sh[0];\n"
+    + "  threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  return out;\n"
     + "}\n"
-    + "kernel void k_rms_bwd_x(device const float* x [[buffer(0)]], device const float* w [[buffer(1)]], device const float* gy [[buffer(2)]], device float* gx [[buffer(3)]], device float* inv_out [[buffer(4)]], constant RmsArgs& a [[buffer(5)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {\n"
-    + "  threadgroup float sh[256];\n"
+    + "inline float tg_max(float v, uint tid, uint tgSize, threadgroup float* sh) {\n"
+    + "  v = simd_max(v);\n"
+    + "  if (tgSize <= 32) return v;\n"
+    + "  uint nSimds = (tgSize + 31) >> 5;\n"
+    + "  if ((tid & 31) == 0) sh[tid >> 5] = v;\n"
+    + "  threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  float res = (tid < nSimds) ? sh[tid] : -3.402823466e38f;\n"
+    + "  if (tid < 32) res = simd_max(res);\n"
+    + "  if (tid == 0) sh[0] = res;\n"
+    + "  threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  float out = sh[0];\n"
+    + "  threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  return out;\n"
+    + "}\n"
+    + "struct RmsArgs { int rows; int dim; float eps; int flags; };\n"
+    + "struct NormWbArgs { int rows; int dim; int nChunks; int flags; };\n"
+    + "kernel void k_rms_fwd(device const float* x [[buffer(0)]], device const float* w [[buffer(1)]], device float* o [[buffer(2)]], constant RmsArgs& a [[buffer(3)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgSize [[threads_per_threadgroup]]) {\n"
+    + "  threadgroup float sh[8];\n"
     + "  int r = int(gid); if (r >= a.rows) return;\n"
-    + "  device const float* xr = x + r * a.dim; device const float* gyr = gy + r * a.dim; device float* gxr = gx + r * a.dim;\n"
+    + "  device const float* xr = x + long(r) * a.dim; device float* orow = o + long(r) * a.dim;\n"
+    + "  float ss = 0.0f; for (int c = int(tid); c < a.dim; c += int(tgSize)) { float xv = xr[c]; ss += xv * xv; }\n"
+    + "  float inv = rsqrt(tg_sum(ss, tid, tgSize, sh) / float(a.dim) + a.eps);\n"
+    + "  for (int c = int(tid); c < a.dim; c += int(tgSize)) orow[c] = xr[c] * inv * w[c];\n"
+    + "}\n"
+    + "kernel void k_rms_bwd_x(device const float* x [[buffer(0)]], device const float* w [[buffer(1)]], device const float* gy [[buffer(2)]], device float* gx [[buffer(3)]], device float* inv_out [[buffer(4)]], constant RmsArgs& a [[buffer(5)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgSize [[threads_per_threadgroup]]) {\n"
+    + "  threadgroup float sh[8];\n"
+    + "  int r = int(gid); if (r >= a.rows) return;\n"
+    + "  device const float* xr = x + long(r) * a.dim;\n"
+    + "  bool writeX = (a.flags & 1) != 0; bool writeInv = (a.flags & 2) != 0;\n"
     + "  float ss = 0.0f, dot = 0.0f;\n"
-    + "  for (int c = int(tid); c < a.dim; c += 256) { ss += xr[c] * xr[c]; dot += gyr[c] * w[c] * xr[c]; }\n"
-    + "  sh[tid] = ss; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float inv = rsqrt(sh[0] / float(a.dim) + a.eps);\n"
-    + "  if (tid == 0) inv_out[r] = inv;\n"
-    + "  threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  sh[tid] = dot; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float coeff = sh[0] * (inv * inv * inv) / float(a.dim);\n"
-    + "  threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (int c = int(tid); c < a.dim; c += 256) gxr[c] = gyr[c] * w[c] * inv - xr[c] * coeff;\n"
+    + "  if (writeX) {\n"
+    + "    device const float* gyr = gy + long(r) * a.dim;\n"
+    + "    for (int c = int(tid); c < a.dim; c += int(tgSize)) { float xv = xr[c]; ss += xv * xv; dot += gyr[c] * w[c] * xv; }\n"
+    + "  } else {\n"
+    + "    for (int c = int(tid); c < a.dim; c += int(tgSize)) { float xv = xr[c]; ss += xv * xv; }\n"
+    + "  }\n"
+    + "  float inv = rsqrt(tg_sum(ss, tid, tgSize, sh) / float(a.dim) + a.eps);\n"
+    + "  if (writeInv && tid == 0) inv_out[r] = inv;\n"
+    + "  if (writeX) {\n"
+    + "    device const float* gyr = gy + long(r) * a.dim; device float* gxr = gx + long(r) * a.dim;\n"
+    + "    float coeff = tg_sum(dot, tid, tgSize, sh) * (inv * inv * inv) / float(a.dim);\n"
+    + "    for (int c = int(tid); c < a.dim; c += int(tgSize)) gxr[c] = gyr[c] * w[c] * inv - xr[c] * coeff;\n"
+    + "  }\n"
     + "}\n"
-    + "kernel void k_rms_bwd_w(device const float* x [[buffer(0)]], device const float* gy [[buffer(1)]], device const float* inv_in [[buffer(2)]], device float* gw [[buffer(3)]], constant RmsArgs& a [[buffer(4)]], uint c [[thread_position_in_grid]]) {\n"
-    + "  if (int(c) >= a.dim) return;\n"
+    + "kernel void k_rms_bwd_w_s1(device const float* x [[buffer(0)]], device const float* gy [[buffer(1)]], device const float* inv_in [[buffer(2)]], device float* partial [[buffer(3)]], constant NormWbArgs& a [[buffer(4)]], uint2 gid [[threadgroup_position_in_grid]], uint2 tid [[thread_position_in_threadgroup]]) {\n"
+    + "  threadgroup float sh[8][32];\n"
+    + "  int c = int(gid.x) * 32 + int(tid.x); int chunk = int(gid.y);\n"
     + "  float acc = 0.0f;\n"
-    + "  for (int r = 0; r < a.rows; r++) acc += gy[r * a.dim + int(c)] * x[r * a.dim + int(c)] * inv_in[r];\n"
-    + "  gw[c] = acc;\n"
+    + "  if (c < a.dim) {\n"
+    + "    int rStride = a.nChunks * 8;\n"
+    + "    for (int r = chunk * 8 + int(tid.y); r < a.rows; r += rStride) { long idx = long(r) * a.dim + c; acc += gy[idx] * x[idx] * inv_in[r]; }\n"
+    + "  }\n"
+    + "  sh[tid.y][tid.x] = acc; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  if (tid.y < 4) sh[tid.y][tid.x] += sh[tid.y + 4][tid.x]; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  if (tid.y < 2) sh[tid.y][tid.x] += sh[tid.y + 2][tid.x]; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  if (tid.y == 0 && c < a.dim) partial[long(chunk) * a.dim + c] = sh[0][tid.x] + sh[1][tid.x];\n"
+    + "}\n"
+    + "kernel void k_col_sum_s2(device const float* partial [[buffer(0)]], device float* out [[buffer(1)]], constant NormWbArgs& a [[buffer(2)]], uint c [[thread_position_in_grid]]) {\n"
+    + "  if (int(c) >= a.dim) return;\n"
+    + "  float acc = 0.0f; for (int ch = 0; ch < a.nChunks; ch++) acc += partial[long(ch) * a.dim + int(c)];\n"
+    + "  out[c] = acc;\n"
     + "}\n"
     + "struct RowArgs { int rows; int cols; };\n"
-    + "kernel void k_sm_fwd(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant RowArgs& a [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {\n"
-    + "  threadgroup float sh[256];\n"
-    + "  int r = int(gid); if (r >= a.rows) return;\n"
-    + "  device const float* xr = x + r * a.cols; device float* orow = o + r * a.cols;\n"
-    + "  float lmx = -1.0e38f; for (int c = int(tid); c < a.cols; c += 256) if (xr[c] > lmx) lmx = xr[c];\n"
-    + "  sh[tid] = lmx; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s && sh[tid + s] > sh[tid]) sh[tid] = sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float mx = sh[0]; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  float lsum = 0.0f; for (int c = int(tid); c < a.cols; c += 256) { float e = exp(xr[c] - mx); orow[c] = e; lsum += e; }\n"
-    + "  sh[tid] = lsum; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float inv = 1.0f / sh[0]; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (int c = int(tid); c < a.cols; c += 256) orow[c] *= inv;\n"
+    + "kernel void k_sm_fwd(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant RowArgs& a [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgSize [[threads_per_threadgroup]]) {\n"
+    + "  threadgroup float sh[8];\n"
+    + "  int r = int(gid); if (r >= a.rows || a.cols <= 0) return;\n"
+    + "  device const float* xr = x + long(r) * a.cols; device float* orow = o + long(r) * a.cols;\n"
+    + "  float lmx = xr[0]; for (int c = int(tid); c < a.cols; c += int(tgSize)) { float v = xr[c]; if (v > lmx) lmx = v; }\n"
+    + "  float mx = tg_max(lmx, tid, tgSize, sh);\n"
+    + "  float lsum = 0.0f; for (int c = int(tid); c < a.cols; c += int(tgSize)) { float e = exp(xr[c] - mx); orow[c] = e; lsum += e; }\n"
+    + "  float inv = 1.0f / tg_sum(lsum, tid, tgSize, sh);\n"
+    + "  for (int c = int(tid); c < a.cols; c += int(tgSize)) orow[c] *= inv;\n"
     + "}\n"
-    + "kernel void k_sm_bwd(device const float* y [[buffer(0)]], device const float* gy [[buffer(1)]], device float* gx [[buffer(2)]], constant RowArgs& a [[buffer(3)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {\n"
-    + "  threadgroup float sh[256];\n"
+    + "kernel void k_sm_bwd(device const float* y [[buffer(0)]], device const float* gy [[buffer(1)]], device float* gx [[buffer(2)]], constant RowArgs& a [[buffer(3)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgSize [[threads_per_threadgroup]]) {\n"
+    + "  threadgroup float sh[8];\n"
     + "  int r = int(gid); if (r >= a.rows) return;\n"
-    + "  device const float* yr = y + r * a.cols; device const float* gyr = gy + r * a.cols; device float* gxr = gx + r * a.cols;\n"
-    + "  float ldot = 0.0f; for (int c = int(tid); c < a.cols; c += 256) ldot += yr[c] * gyr[c];\n"
-    + "  sh[tid] = ldot; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float dot = sh[0]; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (int c = int(tid); c < a.cols; c += 256) gxr[c] = yr[c] * (gyr[c] - dot);\n"
+    + "  device const float* yr = y + long(r) * a.cols; device const float* gyr = gy + long(r) * a.cols; device float* gxr = gx + long(r) * a.cols;\n"
+    + "  float ldot = 0.0f; for (int c = int(tid); c < a.cols; c += int(tgSize)) ldot += yr[c] * gyr[c];\n"
+    + "  float dot = tg_sum(ldot, tid, tgSize, sh);\n"
+    + "  for (int c = int(tid); c < a.cols; c += int(tgSize)) gxr[c] = yr[c] * (gyr[c] - dot);\n"
     + "}\n"
     + "struct RopeArgs { int b; int s; int h; int hd; float th; int bwd; };\n"
     + "kernel void k_rope(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant RopeArgs& a [[buffer(2)]], uint idx [[thread_position_in_grid]]) {\n"
@@ -225,221 +275,228 @@ verified def mslSource(): String =
     + "  o[i] = m.op == 0 ? (va + vb) : (m.op == 1 ? (va - vb) : (m.op == 2 ? (va * vb) : (va / vb)));\n"
     + "}\n"
     + "struct Bcast2dArgs { int op; int d0; int d1; int bSecond; };\n"
-    + "kernel void k_bcast_2d_row(device const float* a [[buffer(0)]], device const float* b [[buffer(1)]], device float* o [[buffer(2)]], constant Bcast2dArgs& m [[buffer(3)]], uint idx [[thread_position_in_grid]]) {\n"
-    + "  long i = long(idx); if (i >= long(m.d0) * m.d1) return;\n"
-    + "  int ki = int(i % m.d1);\n"
+    + "kernel void k_bcast_2d_row(device const float* a [[buffer(0)]], device const float* b [[buffer(1)]], device float* o [[buffer(2)]], constant Bcast2dArgs& m [[buffer(3)]], uint2 gid [[thread_position_in_grid]]) {\n"
+    + "  int ki = int(gid.x), oi = int(gid.y); if (ki >= m.d1 || oi >= m.d0) return;\n"
+    + "  long i = long(oi) * m.d1 + ki;\n"
     + "  float va = m.bSecond != 0 ? a[i] : a[ki]; float vb = m.bSecond != 0 ? b[ki] : b[i];\n"
     + "  o[i] = m.op == 0 ? (va + vb) : (m.op == 1 ? (va - vb) : (m.op == 2 ? (va * vb) : (va / vb)));\n"
     + "}\n"
-    + "kernel void k_bcast_2d_col(device const float* a [[buffer(0)]], device const float* b [[buffer(1)]], device float* o [[buffer(2)]], constant Bcast2dArgs& m [[buffer(3)]], uint idx [[thread_position_in_grid]]) {\n"
-    + "  long i = long(idx); if (i >= long(m.d0) * m.d1) return;\n"
-    + "  int oi = int(i / m.d1);\n"
+    + "kernel void k_bcast_2d_col(device const float* a [[buffer(0)]], device const float* b [[buffer(1)]], device float* o [[buffer(2)]], constant Bcast2dArgs& m [[buffer(3)]], uint2 gid [[thread_position_in_grid]]) {\n"
+    + "  int ki = int(gid.x), oi = int(gid.y); if (ki >= m.d1 || oi >= m.d0) return;\n"
+    + "  long i = long(oi) * m.d1 + ki;\n"
     + "  float va = m.bSecond != 0 ? a[i] : a[oi]; float vb = m.bSecond != 0 ? b[oi] : b[i];\n"
     + "  o[i] = m.op == 0 ? (va + vb) : (m.op == 1 ? (va - vb) : (m.op == 2 ? (va * vb) : (va / vb)));\n"
     + "}\n"
     + "struct Bcast3dMidArgs { int op; int d0; int d1; int d2; int bMid; };\n"
-    + "kernel void k_bcast_3d_mid(device const float* a [[buffer(0)]], device const float* b [[buffer(1)]], device float* o [[buffer(2)]], constant Bcast3dMidArgs& m [[buffer(3)]], uint idx [[thread_position_in_grid]]) {\n"
-    + "  long i = long(idx); if (i >= long(m.d0) * long(m.d1) * m.d2) return;\n"
-    + "  int ki = int(i % m.d2); int i0 = int(i / (long(m.d1) * m.d2)); long mi = long(i0) * m.d2 + ki;\n"
+    + "kernel void k_bcast_3d_mid(device const float* a [[buffer(0)]], device const float* b [[buffer(1)]], device float* o [[buffer(2)]], constant Bcast3dMidArgs& m [[buffer(3)]], uint3 gid [[thread_position_in_grid]]) {\n"
+    + "  int ki = int(gid.x), mid = int(gid.y), i0 = int(gid.z); if (ki >= m.d2 || mid >= m.d1 || i0 >= m.d0) return;\n"
+    + "  long i = (long(i0) * m.d1 + mid) * m.d2 + ki; long mi = long(i0) * m.d2 + ki;\n"
     + "  float va = m.bMid != 0 ? a[i] : a[mi]; float vb = m.bMid != 0 ? b[mi] : b[i];\n"
     + "  o[i] = m.op == 0 ? (va + vb) : (m.op == 1 ? (va - vb) : (m.op == 2 ? (va * vb) : (va / vb)));\n"
     + "}\n"
     + "struct BcastNdArgs { int op; int ndim; int total; int sh[16]; int sa[16]; int sb[16]; };\n"
     + "kernel void k_bcast_nd(device const float* a [[buffer(0)]], device const float* b [[buffer(1)]], device float* o [[buffer(2)]], constant BcastNdArgs& m [[buffer(3)]], uint idx [[thread_position_in_grid]]) {\n"
     + "  int i = int(idx); if (i >= m.total) return;\n"
-    + "  long rem = i, oa = 0, ob = 0;\n"
+    + "  uint rem = idx; long oa = 0, ob = 0;\n"
     + "  for (int d = m.ndim - 1; d >= 0; d--) {\n"
-    + "    int dm = m.sh[d]; int c = int(rem % dm); rem /= dm;\n"
+    + "    uint dm = uint(m.sh[d]); uint c = rem % dm; rem /= dm;\n"
     + "    oa += long(c) * m.sa[d]; ob += long(c) * m.sb[d];\n"
     + "  }\n"
     + "  float va = a[oa], vb = b[ob];\n"
     + "  o[i] = m.op == 0 ? (va + vb) : (m.op == 1 ? (va - vb) : (m.op == 2 ? (va * vb) : (va / vb)));\n"
     + "}\n"
-    + "kernel void k_reduce_all_stage1(device const float* src [[buffer(0)]], device float* dst [[buffer(1)]], constant int& n [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint ng [[threadgroups_per_grid]]) {\n"
-    + "  threadgroup float sh[256];\n"
-    + "  float acc = 0.0f; long stride = long(ng) * 256;\n"
-    + "  for (long i = long(gid) * 256 + long(tid); i < long(n); i += stride) acc += src[i];\n"
-    + "  sh[tid] = acc; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  if (tid == 0) dst[gid] = sh[0];\n"
+    + "kernel void k_reduce_all_stage1(device const float* src [[buffer(0)]], device float* dst [[buffer(1)]], constant int& n [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgSize [[threads_per_threadgroup]], uint ng [[threadgroups_per_grid]]) {\n"
+    + "  threadgroup float sh[8];\n"
+    + "  float acc = 0.0f; long stride = long(ng) * long(tgSize);\n"
+    + "  for (long i = long(gid) * long(tgSize) + long(tid); i < long(n); i += stride) acc += src[i];\n"
+    + "  float sum = tg_sum(acc, tid, tgSize, sh);\n"
+    + "  if (tid == 0) dst[gid] = sum;\n"
     + "}\n"
     + "struct SumAxisArgs { int outer; int dim; int inner; };\n"
-    + "kernel void k_sum_axis_last_tg(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant SumAxisArgs& a [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {\n"
-    + "  threadgroup float sh[256];\n"
+    + "struct SumAxisTileArgs { int outer; int dim; int inner; int nChunks; };\n"
+    + "kernel void k_sum_axis_last_tg(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant SumAxisArgs& a [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgSize [[threads_per_threadgroup]]) {\n"
+    + "  threadgroup float sh[8];\n"
     + "  int oi = int(gid); if (oi >= a.outer) return;\n"
     + "  device const float* xr = x + long(oi) * a.dim;\n"
-    + "  float acc = 0.0f; for (int d = int(tid); d < a.dim; d += 256) acc += xr[d];\n"
-    + "  sh[tid] = acc; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  if (tid == 0) o[oi] = sh[0];\n"
+    + "  float acc = 0.0f; for (int d = int(tid); d < a.dim; d += int(tgSize)) acc += xr[d];\n"
+    + "  float sum = tg_sum(acc, tid, tgSize, sh);\n"
+    + "  if (tid == 0) o[oi] = sum;\n"
     + "}\n"
-    + "kernel void k_sum_axis_strided_1d(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant SumAxisArgs& a [[buffer(2)]], uint idx [[thread_position_in_grid]]) {\n"
-    + "  long i = long(idx); long tot = long(a.outer) * a.inner; if (i >= tot) return;\n"
-    + "  int ki = int(i % a.inner); int oi = int(i / a.inner);\n"
+    + "kernel void k_sum_axis_strided_1d(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant SumAxisArgs& a [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) {\n"
+    + "  int ki = int(gid.x), oi = int(gid.y); if (ki >= a.inner || oi >= a.outer) return;\n"
     + "  long base = long(oi) * long(a.dim) * a.inner + ki;\n"
     + "  float acc = 0.0f; for (int d = 0; d < a.dim; d++) acc += x[base + long(d) * a.inner];\n"
-    + "  o[i] = acc;\n"
+    + "  o[long(oi) * a.inner + ki] = acc;\n"
     + "}\n"
-    + "kernel void k_sum_axis_strided_tg(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant SumAxisArgs& a [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {\n"
-    + "  threadgroup float sh[256];\n"
+    + "kernel void k_sum_axis_strided_tg(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant SumAxisArgs& a [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgSize [[threads_per_threadgroup]]) {\n"
+    + "  threadgroup float sh[8];\n"
     + "  long i = long(gid); long tot = long(a.outer) * a.inner; if (i >= tot) return;\n"
     + "  int ki = int(i % a.inner); int oi = int(i / a.inner);\n"
     + "  long base = long(oi) * long(a.dim) * a.inner + ki;\n"
-    + "  float acc = 0.0f; for (int d = int(tid); d < a.dim; d += 256) acc += x[base + long(d) * a.inner];\n"
-    + "  sh[tid] = acc; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  if (tid == 0) o[i] = sh[0];\n"
+    + "  float acc = 0.0f; for (int d = int(tid); d < a.dim; d += int(tgSize)) acc += x[base + long(d) * a.inner];\n"
+    + "  float sum = tg_sum(acc, tid, tgSize, sh);\n"
+    + "  if (tid == 0) o[i] = sum;\n"
     + "}\n"
-    + "kernel void k_sum_axis_bwd(device const float* gy [[buffer(0)]], device float* gx [[buffer(1)]], constant SumAxisArgs& a [[buffer(2)]], uint idx [[thread_position_in_grid]]) {\n"
-    + "  long i = long(idx); long tot = long(a.outer) * long(a.dim) * a.inner; if (i >= tot) return;\n"
-    + "  int ki = int(i % a.inner); int oi = int(i / (long(a.dim) * a.inner));\n"
-    + "  gx[i] = gy[long(oi) * a.inner + ki];\n"
+    + "kernel void k_sum_axis_strided_tile_s1(device const float* x [[buffer(0)]], device float* out [[buffer(1)]], constant SumAxisTileArgs& a [[buffer(2)]], uint2 gid [[threadgroup_position_in_grid]], uint2 tid [[thread_position_in_threadgroup]]) {\n"
+    + "  threadgroup float sh[8][32];\n"
+    + "  int ki = int(gid.x) * 32 + int(tid.x);\n"
+    + "  int oi = int(gid.y) / a.nChunks; int chunk = int(gid.y) - oi * a.nChunks;\n"
+    + "  float acc = 0.0f;\n"
+    + "  if (ki < a.inner && oi < a.outer) {\n"
+    + "    long base = long(oi) * long(a.dim) * a.inner + ki;\n"
+    + "    int dStride = a.nChunks * 8;\n"
+    + "    for (int d = chunk * 8 + int(tid.y); d < a.dim; d += dStride) acc += x[base + long(d) * a.inner];\n"
+    + "  }\n"
+    + "  sh[tid.y][tid.x] = acc; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  if (tid.y < 4) sh[tid.y][tid.x] += sh[tid.y + 4][tid.x]; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  if (tid.y < 2) sh[tid.y][tid.x] += sh[tid.y + 2][tid.x]; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  if (tid.y == 0 && ki < a.inner && oi < a.outer) out[(long(oi) * a.nChunks + chunk) * a.inner + ki] = sh[0][tid.x] + sh[1][tid.x];\n"
+    + "}\n"
+    + "kernel void k_sum_axis_strided_tile_s2(device const float* partial [[buffer(0)]], device float* out [[buffer(1)]], constant SumAxisTileArgs& a [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) {\n"
+    + "  int ki = int(gid.x), oi = int(gid.y); if (ki >= a.inner || oi >= a.outer) return;\n"
+    + "  long base = long(oi) * a.nChunks * a.inner + ki;\n"
+    + "  float acc = 0.0f; for (int ch = 0; ch < a.nChunks; ch++) acc += partial[base + long(ch) * a.inner];\n"
+    + "  out[long(oi) * a.inner + ki] = acc;\n"
+    + "}\n"
+    + "kernel void k_sum_axis_bwd(device const float* gy [[buffer(0)]], device float* gx [[buffer(1)]], constant SumAxisArgs& a [[buffer(2)]], uint3 gid [[thread_position_in_grid]]) {\n"
+    + "  int ki = int(gid.x), di = int(gid.y), oi = int(gid.z); if (ki >= a.inner || di >= a.dim || oi >= a.outer) return;\n"
+    + "  gx[(long(oi) * a.dim + di) * a.inner + ki] = gy[long(oi) * a.inner + ki];\n"
     + "}\n"
     + "struct ReduceNdArgs { int dstTotal; int redTotal; int nPres; int nRed; int presDim[16]; int presSrcStride[16]; int redDim[16]; int redSrcStride[16]; };\n"
     + "kernel void k_bcast_reduce_1d(device const float* src [[buffer(0)]], device float* dst [[buffer(1)]], constant ReduceNdArgs& m [[buffer(2)]], uint idx [[thread_position_in_grid]]) {\n"
     + "  int oi = int(idx); if (oi >= m.dstTotal) return;\n"
-    + "  long rem = oi, srcBase = 0;\n"
-    + "  for (int p = m.nPres - 1; p >= 0; p--) { int dm = m.presDim[p]; int c = int(rem % dm); rem /= dm; srcBase += long(c) * m.presSrcStride[p]; }\n"
+    + "  uint rem = idx; long srcBase = 0;\n"
+    + "  for (int p = m.nPres - 1; p >= 0; p--) { uint dm = uint(m.presDim[p]); uint c = rem % dm; rem /= dm; srcBase += long(c) * m.presSrcStride[p]; }\n"
     + "  float acc = 0.0f;\n"
     + "  for (int r = 0; r < m.redTotal; r++) {\n"
-    + "    long rrem = r, rOff = 0;\n"
-    + "    for (int p = m.nRed - 1; p >= 0; p--) { int dm = m.redDim[p]; int c = int(rrem % dm); rrem /= dm; rOff += long(c) * m.redSrcStride[p]; }\n"
+    + "    uint rrem = uint(r); long rOff = 0;\n"
+    + "    for (int p = m.nRed - 1; p >= 0; p--) { uint dm = uint(m.redDim[p]); uint c = rrem % dm; rrem /= dm; rOff += long(c) * m.redSrcStride[p]; }\n"
     + "    acc += src[srcBase + rOff];\n"
     + "  }\n"
     + "  dst[oi] = acc;\n"
     + "}\n"
-    + "kernel void k_bcast_reduce_tg(device const float* src [[buffer(0)]], device float* dst [[buffer(1)]], constant ReduceNdArgs& m [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {\n"
-    + "  threadgroup float sh[256];\n"
+    + "kernel void k_bcast_reduce_tg(device const float* src [[buffer(0)]], device float* dst [[buffer(1)]], constant ReduceNdArgs& m [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgSize [[threads_per_threadgroup]]) {\n"
+    + "  threadgroup float sh[8];\n"
     + "  int oi = int(gid); if (oi >= m.dstTotal) return;\n"
-    + "  long rem = oi, srcBase = 0;\n"
-    + "  for (int p = m.nPres - 1; p >= 0; p--) { int dm = m.presDim[p]; int c = int(rem % dm); rem /= dm; srcBase += long(c) * m.presSrcStride[p]; }\n"
+    + "  uint rem = gid; long srcBase = 0;\n"
+    + "  for (int p = m.nPres - 1; p >= 0; p--) { uint dm = uint(m.presDim[p]); uint c = rem % dm; rem /= dm; srcBase += long(c) * m.presSrcStride[p]; }\n"
     + "  float acc = 0.0f;\n"
-    + "  for (int r = int(tid); r < m.redTotal; r += 256) {\n"
-    + "    long rrem = r, rOff = 0;\n"
-    + "    for (int p = m.nRed - 1; p >= 0; p--) { int dm = m.redDim[p]; int c = int(rrem % dm); rrem /= dm; rOff += long(c) * m.redSrcStride[p]; }\n"
+    + "  for (int r = int(tid); r < m.redTotal; r += int(tgSize)) {\n"
+    + "    uint rrem = uint(r); long rOff = 0;\n"
+    + "    for (int p = m.nRed - 1; p >= 0; p--) { uint dm = uint(m.redDim[p]); uint c = rrem % dm; rrem /= dm; rOff += long(c) * m.redSrcStride[p]; }\n"
     + "    acc += src[srcBase + rOff];\n"
     + "  }\n"
-    + "  sh[tid] = acc; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  if (tid == 0) dst[oi] = sh[0];\n"
+    + "  float sum = tg_sum(acc, tid, tgSize, sh);\n"
+    + "  if (tid == 0) dst[oi] = sum;\n"
     + "}\n"
-    + "kernel void k_lse_fwd(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant RowArgs& a [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {\n"
-    + "  threadgroup float sh[256];\n"
+    + "kernel void k_lse_fwd(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant RowArgs& a [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgSize [[threads_per_threadgroup]]) {\n"
+    + "  threadgroup float sh[8];\n"
     + "  int r = int(gid); if (r >= a.rows || a.cols <= 0) return;\n"
     + "  device const float* xr = x + long(r) * a.cols;\n"
-    + "  float lmx = xr[0]; for (int c = int(tid); c < a.cols; c += 256) { float v = xr[c]; if (v > lmx) lmx = v; }\n"
-    + "  sh[tid] = lmx; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s && sh[tid + s] > sh[tid]) sh[tid] = sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float mx = sh[0]; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  float lsum = 0.0f; for (int c = int(tid); c < a.cols; c += 256) lsum += exp(xr[c] - mx);\n"
-    + "  sh[tid] = lsum; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  if (tid == 0) o[r] = mx + log(sh[0]);\n"
+    + "  float lmx = xr[0]; for (int c = int(tid); c < a.cols; c += int(tgSize)) { float v = xr[c]; if (v > lmx) lmx = v; }\n"
+    + "  float mx = tg_max(lmx, tid, tgSize, sh);\n"
+    + "  float lsum = 0.0f; for (int c = int(tid); c < a.cols; c += int(tgSize)) lsum += exp(xr[c] - mx);\n"
+    + "  float sum = tg_sum(lsum, tid, tgSize, sh);\n"
+    + "  if (tid == 0) o[r] = mx + log(sum);\n"
     + "}\n"
-    + "kernel void k_lse_bwd(device const float* x [[buffer(0)]], device const float* lse [[buffer(1)]], device const float* gy [[buffer(2)]], device float* gx [[buffer(3)]], constant RowArgs& a [[buffer(4)]], uint idx [[thread_position_in_grid]]) {\n"
-    + "  long i = long(idx); long tot = long(a.rows) * a.cols; if (i >= tot) return;\n"
-    + "  int r = int(i / a.cols); gx[i] = gy[r] * exp(x[i] - lse[r]);\n"
+    + "kernel void k_lse_bwd(device const float* x [[buffer(0)]], device const float* lse [[buffer(1)]], device const float* gy [[buffer(2)]], device float* gx [[buffer(3)]], constant RowArgs& a [[buffer(4)]], uint2 gid [[thread_position_in_grid]]) {\n"
+    + "  int c = int(gid.x), r = int(gid.y); if (c >= a.cols || r >= a.rows) return;\n"
+    + "  long i = long(r) * a.cols + c; gx[i] = gy[r] * exp(x[i] - lse[r]);\n"
     + "}\n"
     + "struct SliceArgs { int outer; int inDim; int inner; int start; int len; };\n"
-    + "kernel void k_slice_fwd(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant SliceArgs& a [[buffer(2)]], uint idx [[thread_position_in_grid]]) {\n"
-    + "  long i = long(idx); long tot = long(a.outer) * long(a.len) * a.inner; if (i >= tot) return;\n"
-    + "  int ki = int(i % a.inner); long rem = i / a.inner; int li = int(rem % a.len); int oi = int(rem / a.len);\n"
-    + "  o[i] = x[(long(oi) * a.inDim + a.start + li) * a.inner + ki];\n"
+    + "kernel void k_slice_fwd(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant SliceArgs& a [[buffer(2)]], uint3 gid [[thread_position_in_grid]]) {\n"
+    + "  int ki = int(gid.x), li = int(gid.y), oi = int(gid.z); if (ki >= a.inner || li >= a.len || oi >= a.outer) return;\n"
+    + "  o[(long(oi) * a.len + li) * a.inner + ki] = x[(long(oi) * a.inDim + a.start + li) * a.inner + ki];\n"
     + "}\n"
-    + "kernel void k_slice_bwd(device const float* gy [[buffer(0)]], device float* gx [[buffer(1)]], constant SliceArgs& a [[buffer(2)]], uint idx [[thread_position_in_grid]]) {\n"
-    + "  long i = long(idx); long tot = long(a.outer) * long(a.inDim) * a.inner; if (i >= tot) return;\n"
-    + "  int ki = int(i % a.inner); long rem = i / a.inner; int di = int(rem % a.inDim); int oi = int(rem / a.inDim);\n"
-    + "  gx[i] = (di >= a.start && di < a.start + a.len) ? gy[(long(oi) * a.len + (di - a.start)) * a.inner + ki] : 0.0f;\n"
+    + "kernel void k_slice_bwd(device const float* gy [[buffer(0)]], device float* gx [[buffer(1)]], constant SliceArgs& a [[buffer(2)]], uint3 gid [[thread_position_in_grid]]) {\n"
+    + "  int ki = int(gid.x), di = int(gid.y), oi = int(gid.z); if (ki >= a.inner || di >= a.inDim || oi >= a.outer) return;\n"
+    + "  gx[(long(oi) * a.inDim + di) * a.inner + ki] = (di >= a.start && di < a.start + a.len) ? gy[(long(oi) * a.len + (di - a.start)) * a.inner + ki] : 0.0f;\n"
     + "}\n"
-    + "kernel void k_slice_insert(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant SliceArgs& a [[buffer(2)]], uint idx [[thread_position_in_grid]]) {\n"
-    + "  long i = long(idx); long tot = long(a.outer) * long(a.len) * a.inner; if (i >= tot) return;\n"
-    + "  int ki = int(i % a.inner); long rem = i / a.inner; int li = int(rem % a.len); int oi = int(rem / a.len);\n"
-    + "  o[(long(oi) * a.inDim + a.start + li) * a.inner + ki] = x[i];\n"
+    + "kernel void k_slice_insert(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant SliceArgs& a [[buffer(2)]], uint3 gid [[thread_position_in_grid]]) {\n"
+    + "  int ki = int(gid.x), li = int(gid.y), oi = int(gid.z); if (ki >= a.inner || li >= a.len || oi >= a.outer) return;\n"
+    + "  o[(long(oi) * a.inDim + a.start + li) * a.inner + ki] = x[(long(oi) * a.len + li) * a.inner + ki];\n"
     + "}\n"
-    + "kernel void k_max_axis_fwd(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant SumAxisArgs& a [[buffer(2)]], uint idx [[thread_position_in_grid]]) {\n"
-    + "  long i = long(idx); long tot = long(a.outer) * a.inner; if (i >= tot || a.dim <= 0) return;\n"
-    + "  int ki = int(i % a.inner); int oi = int(i / a.inner); long base = long(oi) * long(a.dim) * a.inner + ki;\n"
+    + "kernel void k_max_axis_fwd(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant SumAxisArgs& a [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) {\n"
+    + "  int ki = int(gid.x), oi = int(gid.y); if (ki >= a.inner || oi >= a.outer || a.dim <= 0) return;\n"
+    + "  long base = long(oi) * long(a.dim) * a.inner + ki;\n"
     + "  float mx = x[base]; for (int d = 1; d < a.dim; d++) { float v = x[base + long(d) * a.inner]; if (v > mx) mx = v; }\n"
-    + "  o[i] = mx;\n"
+    + "  o[long(oi) * a.inner + ki] = mx;\n"
     + "}\n"
-    + "kernel void k_max_axis_bwd(device const float* x [[buffer(0)]], device const float* gy [[buffer(1)]], device float* gx [[buffer(2)]], constant SumAxisArgs& a [[buffer(3)]], uint idx [[thread_position_in_grid]]) {\n"
-    + "  long i = long(idx); long tot = long(a.outer) * a.inner; if (i >= tot || a.dim <= 0) return;\n"
-    + "  int ki = int(i % a.inner); int oi = int(i / a.inner); long base = long(oi) * long(a.dim) * a.inner + ki;\n"
+    + "kernel void k_max_axis_bwd(device const float* x [[buffer(0)]], device const float* gy [[buffer(1)]], device float* gx [[buffer(2)]], constant SumAxisArgs& a [[buffer(3)]], uint2 gid [[thread_position_in_grid]]) {\n"
+    + "  int ki = int(gid.x), oi = int(gid.y); if (ki >= a.inner || oi >= a.outer || a.dim <= 0) return;\n"
+    + "  long base = long(oi) * long(a.dim) * a.inner + ki;\n"
     + "  int bestD = 0; float bestV = x[base];\n"
     + "  for (int d = 1; d < a.dim; d++) { float v = x[base + long(d) * a.inner]; if (v > bestV) { bestV = v; bestD = d; } }\n"
-    + "  float gv = gy[i];\n"
+    + "  float gv = gy[long(oi) * a.inner + ki];\n"
     + "  for (int d = 0; d < a.dim; d++) gx[base + long(d) * a.inner] = (d == bestD) ? gv : 0.0f;\n"
     + "}\n"
-    + "kernel void k_l2_fwd(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant RmsArgs& a [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {\n"
-    + "  threadgroup float sh[256];\n"
+    + "kernel void k_l2_fwd(device const float* x [[buffer(0)]], device float* o [[buffer(1)]], constant RmsArgs& a [[buffer(2)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgSize [[threads_per_threadgroup]]) {\n"
+    + "  threadgroup float sh[8];\n"
     + "  int r = int(gid); if (r >= a.rows) return;\n"
     + "  device const float* xr = x + long(r) * a.dim; device float* orow = o + long(r) * a.dim;\n"
-    + "  float ss = 0.0f; for (int c = int(tid); c < a.dim; c += 256) { float v = xr[c]; ss += v * v; }\n"
-    + "  sh[tid] = ss; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float nrm = sqrt(sh[0]); float inv = 1.0f / (nrm > a.eps ? nrm : a.eps);\n"
-    + "  threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (int c = int(tid); c < a.dim; c += 256) orow[c] = xr[c] * inv;\n"
+    + "  float ss = 0.0f; for (int c = int(tid); c < a.dim; c += int(tgSize)) { float v = xr[c]; ss += v * v; }\n"
+    + "  float nrm = sqrt(tg_sum(ss, tid, tgSize, sh)); float inv = 1.0f / (nrm > a.eps ? nrm : a.eps);\n"
+    + "  for (int c = int(tid); c < a.dim; c += int(tgSize)) orow[c] = xr[c] * inv;\n"
     + "}\n"
-    + "kernel void k_l2_bwd(device const float* x [[buffer(0)]], device const float* gy [[buffer(1)]], device float* gx [[buffer(2)]], constant RmsArgs& a [[buffer(3)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {\n"
-    + "  threadgroup float sh[256];\n"
+    + "kernel void k_l2_bwd(device const float* x [[buffer(0)]], device const float* gy [[buffer(1)]], device float* gx [[buffer(2)]], constant RmsArgs& a [[buffer(3)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgSize [[threads_per_threadgroup]]) {\n"
+    + "  threadgroup float sh[8];\n"
     + "  int r = int(gid); if (r >= a.rows) return;\n"
     + "  device const float* xr = x + long(r) * a.dim; device const float* gyr = gy + long(r) * a.dim; device float* gxr = gx + long(r) * a.dim;\n"
     + "  float ss = 0.0f, dot = 0.0f;\n"
-    + "  for (int c = int(tid); c < a.dim; c += 256) { float xv = xr[c]; ss += xv * xv; dot += xv * gyr[c]; }\n"
-    + "  sh[tid] = ss; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float nrm = sqrt(sh[0]); float inv = 1.0f / (nrm > a.eps ? nrm : a.eps);\n"
-    + "  threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  sh[tid] = dot; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float coeff = (nrm > a.eps) ? (sh[0] * inv * inv * inv) : 0.0f;\n"
-    + "  threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (int c = int(tid); c < a.dim; c += 256) gxr[c] = gyr[c] * inv - xr[c] * coeff;\n"
+    + "  for (int c = int(tid); c < a.dim; c += int(tgSize)) { float xv = xr[c]; ss += xv * xv; dot += xv * gyr[c]; }\n"
+    + "  float nrm = sqrt(tg_sum(ss, tid, tgSize, sh)); float inv = 1.0f / (nrm > a.eps ? nrm : a.eps);\n"
+    + "  float coeff = (nrm > a.eps) ? (tg_sum(dot, tid, tgSize, sh) * inv * inv * inv) : 0.0f;\n"
+    + "  for (int c = int(tid); c < a.dim; c += int(tgSize)) gxr[c] = gyr[c] * inv - xr[c] * coeff;\n"
     + "}\n"
-    + "kernel void k_ln_fwd(device const float* x [[buffer(0)]], device const float* w [[buffer(1)]], device const float* b [[buffer(2)]], device float* o [[buffer(3)]], constant RmsArgs& a [[buffer(4)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {\n"
-    + "  threadgroup float sh[256];\n"
+    + "kernel void k_ln_fwd(device const float* x [[buffer(0)]], device const float* w [[buffer(1)]], device const float* b [[buffer(2)]], device float* o [[buffer(3)]], constant RmsArgs& a [[buffer(4)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgSize [[threads_per_threadgroup]]) {\n"
+    + "  threadgroup float sh[8];\n"
     + "  int r = int(gid); if (r >= a.rows) return;\n"
     + "  device const float* xr = x + long(r) * a.dim; device float* orow = o + long(r) * a.dim;\n"
-    + "  float sm = 0.0f; for (int c = int(tid); c < a.dim; c += 256) sm += xr[c];\n"
-    + "  sh[tid] = sm; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float mu = sh[0] / float(a.dim); threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  float va = 0.0f; for (int c = int(tid); c < a.dim; c += 256) { float d = xr[c] - mu; va += d * d; }\n"
-    + "  sh[tid] = va; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float inv = rsqrt(sh[0] / float(a.dim) + a.eps); threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (int c = int(tid); c < a.dim; c += 256) orow[c] = ((xr[c] - mu) * inv) * w[c] + b[c];\n"
+    + "  float sm = 0.0f; for (int c = int(tid); c < a.dim; c += int(tgSize)) sm += xr[c];\n"
+    + "  float mu = tg_sum(sm, tid, tgSize, sh) / float(a.dim);\n"
+    + "  float va = 0.0f; for (int c = int(tid); c < a.dim; c += int(tgSize)) { float d = xr[c] - mu; va += d * d; }\n"
+    + "  float inv = rsqrt(tg_sum(va, tid, tgSize, sh) / float(a.dim) + a.eps);\n"
+    + "  for (int c = int(tid); c < a.dim; c += int(tgSize)) orow[c] = ((xr[c] - mu) * inv) * w[c] + b[c];\n"
     + "}\n"
-    + "kernel void k_ln_bwd_x(device const float* x [[buffer(0)]], device const float* w [[buffer(1)]], device const float* gy [[buffer(2)]], device float* gx [[buffer(3)]], device float* mu_out [[buffer(4)]], device float* inv_out [[buffer(5)]], constant RmsArgs& a [[buffer(6)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {\n"
-    + "  threadgroup float sh[256];\n"
+    + "kernel void k_ln_bwd_x(device const float* x [[buffer(0)]], device const float* w [[buffer(1)]], device const float* gy [[buffer(2)]], device float* gx [[buffer(3)]], device float* mu_out [[buffer(4)]], device float* inv_out [[buffer(5)]], constant RmsArgs& a [[buffer(6)]], uint gid [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]], uint tgSize [[threads_per_threadgroup]]) {\n"
+    + "  threadgroup float sh[8];\n"
     + "  int r = int(gid); if (r >= a.rows) return;\n"
-    + "  device const float* xr = x + long(r) * a.dim; device const float* gyr = gy + long(r) * a.dim; device float* gxr = gx + long(r) * a.dim;\n"
-    + "  float sm = 0.0f; for (int c = int(tid); c < a.dim; c += 256) sm += xr[c];\n"
-    + "  sh[tid] = sm; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float mu = sh[0] / float(a.dim); threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  float va = 0.0f; for (int c = int(tid); c < a.dim; c += 256) { float d = xr[c] - mu; va += d * d; }\n"
-    + "  sh[tid] = va; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float inv = rsqrt(sh[0] / float(a.dim) + a.eps);\n"
-    + "  if (tid == 0) { mu_out[r] = mu; inv_out[r] = inv; }\n"
-    + "  threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  float s1 = 0.0f, s2 = 0.0f;\n"
-    + "  for (int c = int(tid); c < a.dim; c += 256) { float xh = (xr[c] - mu) * inv; float dxh = gyr[c] * w[c]; s1 += dxh; s2 += dxh * xh; }\n"
-    + "  sh[tid] = s1; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float s1v = sh[0]; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  sh[tid] = s2; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (uint s = 128; s > 0; s >>= 1) { if (tid < s) sh[tid] += sh[tid + s]; threadgroup_barrier(mem_flags::mem_threadgroup); }\n"
-    + "  float s2v = sh[0]; float invD = 1.0f / float(a.dim); threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-    + "  for (int c = int(tid); c < a.dim; c += 256) { float xh = (xr[c] - mu) * inv; float dxh = gyr[c] * w[c]; gxr[c] = inv * (dxh - invD * (s1v + xh * s2v)); }\n"
+    + "  device const float* xr = x + long(r) * a.dim;\n"
+    + "  bool writeX = (a.flags & 1) != 0; bool writeStats = (a.flags & 2) != 0;\n"
+    + "  float sm = 0.0f; for (int c = int(tid); c < a.dim; c += int(tgSize)) sm += xr[c];\n"
+    + "  float mu = tg_sum(sm, tid, tgSize, sh) / float(a.dim);\n"
+    + "  float va = 0.0f; for (int c = int(tid); c < a.dim; c += int(tgSize)) { float d = xr[c] - mu; va += d * d; }\n"
+    + "  float inv = rsqrt(tg_sum(va, tid, tgSize, sh) / float(a.dim) + a.eps);\n"
+    + "  if (writeStats && tid == 0) { mu_out[r] = mu; inv_out[r] = inv; }\n"
+    + "  if (writeX) {\n"
+    + "    device const float* gyr = gy + long(r) * a.dim; device float* gxr = gx + long(r) * a.dim;\n"
+    + "    float s1 = 0.0f, s2 = 0.0f;\n"
+    + "    for (int c = int(tid); c < a.dim; c += int(tgSize)) { float xh = (xr[c] - mu) * inv; float dxh = gyr[c] * w[c]; s1 += dxh; s2 += dxh * xh; }\n"
+    + "    float s1v = tg_sum(s1, tid, tgSize, sh); float s2v = tg_sum(s2, tid, tgSize, sh); float invD = 1.0f / float(a.dim);\n"
+    + "    for (int c = int(tid); c < a.dim; c += int(tgSize)) { float xh = (xr[c] - mu) * inv; float dxh = gyr[c] * w[c]; gxr[c] = inv * (dxh - invD * (s1v + xh * s2v)); }\n"
+    + "  }\n"
     + "}\n"
-    + "kernel void k_ln_bwd_wb(device const float* x [[buffer(0)]], device const float* gy [[buffer(1)]], device const float* mu_in [[buffer(2)]], device const float* inv_in [[buffer(3)]], device float* gw [[buffer(4)]], device float* gb [[buffer(5)]], constant RmsArgs& a [[buffer(6)]], uint c [[thread_position_in_grid]]) {\n"
-    + "  if (int(c) >= a.dim) return;\n"
+    + "kernel void k_ln_bwd_wb_s1(device const float* x [[buffer(0)]], device const float* gy [[buffer(1)]], device const float* mu_in [[buffer(2)]], device const float* inv_in [[buffer(3)]], device float* partialW [[buffer(4)]], device float* partialB [[buffer(5)]], constant NormWbArgs& a [[buffer(6)]], uint2 gid [[threadgroup_position_in_grid]], uint2 tid [[thread_position_in_threadgroup]]) {\n"
+    + "  threadgroup float shW[8][32]; threadgroup float shB[8][32];\n"
+    + "  int c = int(gid.x) * 32 + int(tid.x); int chunk = int(gid.y);\n"
     + "  float aw = 0.0f, ab = 0.0f;\n"
-    + "  for (int r = 0; r < a.rows; r++) { long idx = long(r) * a.dim + int(c); float gv = gy[idx]; float xh = (x[idx] - mu_in[r]) * inv_in[r]; aw += gv * xh; ab += gv; }\n"
-    + "  gw[c] = aw; gb[c] = ab;\n"
+    + "  if (c < a.dim) {\n"
+    + "    int rStride = a.nChunks * 8;\n"
+    + "    for (int r = chunk * 8 + int(tid.y); r < a.rows; r += rStride) { long idx = long(r) * a.dim + c; float gv = gy[idx]; aw += gv * ((x[idx] - mu_in[r]) * inv_in[r]); ab += gv; }\n"
+    + "  }\n"
+    + "  shW[tid.y][tid.x] = aw; shB[tid.y][tid.x] = ab; threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  if (tid.y < 4) { shW[tid.y][tid.x] += shW[tid.y + 4][tid.x]; shB[tid.y][tid.x] += shB[tid.y + 4][tid.x]; } threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  if (tid.y < 2) { shW[tid.y][tid.x] += shW[tid.y + 2][tid.x]; shB[tid.y][tid.x] += shB[tid.y + 2][tid.x]; } threadgroup_barrier(mem_flags::mem_threadgroup);\n"
+    + "  if (tid.y == 0 && c < a.dim) {\n"
+    + "    long outIdx = long(chunk) * a.dim + c;\n"
+    + "    if ((a.flags & 1) != 0) partialW[outIdx] = shW[0][tid.x] + shW[1][tid.x];\n"
+    + "    if ((a.flags & 2) != 0) partialB[outIdx] = shB[0][tid.x] + shB[1][tid.x];\n"
+    + "  }\n"
+    + "}\n"
+    + "kernel void k_ln_bwd_wb_s2(device const float* partialW [[buffer(0)]], device const float* partialB [[buffer(1)]], device float* gw [[buffer(2)]], device float* gb [[buffer(3)]], constant NormWbArgs& a [[buffer(4)]], uint c [[thread_position_in_grid]]) {\n"
+    + "  if (int(c) >= a.dim) return;\n"
+    + "  if ((a.flags & 1) != 0) { float aw = 0.0f; for (int ch = 0; ch < a.nChunks; ch++) aw += partialW[long(ch) * a.dim + int(c)]; gw[c] = aw; }\n"
+    + "  if ((a.flags & 2) != 0) { float ab = 0.0f; for (int ch = 0; ch < a.nChunks; ch++) ab += partialB[long(ch) * a.dim + int(c)]; gb[c] = ab; }\n"
     + "}\n"
 
 // ============================================================================
@@ -456,9 +513,14 @@ data MetalCtx {
     jitPipelines: Map String Ptr,
     jitOwned: Vec Ptr,
     pendingCmd: Cell (Option Ptr),
+    activeEnc: Cell (Option Ptr),
     lastCommitted: Cell (Option Ptr),
     tempRelease: Vec Ptr,
     committedTempRelease: Vec Ptr,
+    bufRelease: Vec Ptr,
+    committedBufRelease: Vec Ptr,
+    scratchRelease: Vec Ptr,
+    committedScratchRelease: Vec Ptr,
 }
 
 data MetalActorState {
@@ -520,9 +582,14 @@ def getMetalCtxIn(st: MetalActorState): Option MetalCtx =
                     jitPipelines: mapNew(),
                     jitOwned: vecNew(),
                     pendingCmd: cellNew(None),
+                    activeEnc: cellNew(None),
                     lastCommitted: cellNew(None),
                     tempRelease: vecNew(),
                     committedTempRelease: vecNew(),
+                    bufRelease: vecNew(),
+                    committedBufRelease: vecNew(),
+                    scratchRelease: vecNew(),
+                    committedScratchRelease: vecNew(),
                 };
                 cellSet(st.ctx, Some(ctx));
                 c_pool_pop(pool);
@@ -531,28 +598,47 @@ def getMetalCtxIn(st: MetalActorState): Option MetalCtx =
         }
     }
 
-def metalFlushCtx(ctx: MetalCtx): Void = match cellGet(ctx.pendingCmd) {
+def endComputeEncoder(ctx: MetalCtx): Void = match @ctx.activeEnc {
     None -> (),
-    Some(cb) -> {
-        let pool = c_pool_push();
-        match cellGet(ctx.lastCommitted) {
-            Some(oldCb) -> msg0_v(oldCb, c_sel("release")),
+    Some(enc) -> {
+        msg0_v(enc, c_sel("endEncoding"));
+        msg0_v(enc, c_sel("release"));
+        ctx.activeEnc <- None
+    },
+}
+
+def appendPtrVec(dst: Vec Ptr, src: Vec Ptr): Void = {
+    let i = cell 0;
+    let n = vecLen(src);
+    while (@i < n) {
+        match vecGet(src, @i) {
+            Some(obj) -> vecPush(dst, obj),
             None -> (),
         };
-        msg0_v(cb, c_sel("commit"));
-        cellSet(ctx.lastCommitted, Some(cb));
-        cellSet(ctx.pendingCmd, None);
-        let i = cellNew(0);
-        while (cellGet(i) < vecLen(ctx.tempRelease)) {
-            match vecGet(ctx.tempRelease, cellGet(i)) {
-                Some(obj) -> vecPush(ctx.committedTempRelease, obj),
+        i <- @i + 1
+    };
+    vecClear(src)
+}
+
+def metalFlushCtx(ctx: MetalCtx): Void = {
+    endComputeEncoder(ctx);
+    match cellGet(ctx.pendingCmd) {
+        None -> (),
+        Some(cb) -> {
+            let pool = c_pool_push();
+            match cellGet(ctx.lastCommitted) {
+                Some(oldCb) -> msg0_v(oldCb, c_sel("release")),
                 None -> (),
             };
-            cellSet(i, cellGet(i) + 1)
-        };
-        vecClear(ctx.tempRelease);
-        c_pool_pop(pool)
-    },
+            msg0_v(cb, c_sel("commit"));
+            cellSet(ctx.lastCommitted, Some(cb));
+            cellSet(ctx.pendingCmd, None);
+            appendPtrVec(ctx.committedTempRelease, ctx.tempRelease);
+            appendPtrVec(ctx.committedBufRelease, ctx.bufRelease);
+            appendPtrVec(ctx.committedScratchRelease, ctx.scratchRelease);
+            c_pool_pop(pool)
+        },
+    }
 }
 
 def metalSyncCtx(ctx: MetalCtx): Void = {
@@ -561,19 +647,43 @@ def metalSyncCtx(ctx: MetalCtx): Void = {
         None -> (),
         Some(cb) -> {
             let pool = c_pool_push();
-            msg0_v(cb, c_sel("waitUntilCompleted"));
-            msg0_v(cb, c_sel("release"));
+            let selRel = c_sel("release");
+            msg0_v_block(cb, c_sel("waitUntilCompleted"));
+            msg0_v(cb, selRel);
             cellSet(ctx.lastCommitted, None);
-            let i = cellNew(0);
+            let i = cell 0;
             let n = vecLen(ctx.committedTempRelease);
-            while (cellGet(i) < n) {
-                match vecGet(ctx.committedTempRelease, cellGet(i)) {
-                    Some(obj) -> msg0_v(obj, c_sel("release")),
+            while (@i < n) {
+                match vecGet(ctx.committedTempRelease, @i) {
+                    Some(obj) -> msg0_v(obj, selRel),
                     None -> (),
                 };
-                cellSet(i, cellGet(i) + 1)
+                i <- @i + 1
             };
             vecClear(ctx.committedTempRelease);
+            let j = cell 0;
+            let nb = vecLen(ctx.committedBufRelease);
+            while (@j < nb) {
+                match vecGet(ctx.committedBufRelease, @j) {
+                    Some(buf) -> {
+                        msg0_v(buf, selRel);
+                        c_mtl_pool_unpin(buf)
+                    },
+                    None -> (),
+                };
+                j <- @j + 1
+            };
+            vecClear(ctx.committedBufRelease);
+            let k = cell 0;
+            let ns = vecLen(ctx.committedScratchRelease);
+            while (@k < ns) {
+                match vecGet(ctx.committedScratchRelease, @k) {
+                    Some(sbuf) -> c_mtl_pool_unpin(sbuf),
+                    None -> (),
+                };
+                k <- @k + 1
+            };
+            vecClear(ctx.committedScratchRelease);
             c_pool_pop(pool)
         },
     }
@@ -631,6 +741,7 @@ def clearMetalJitCacheCtx(ctx: MetalCtx): Void = {
 def destroyMetalCtx(ctx: MetalCtx): Void = {
     let pool = c_pool_push();
     metalSyncCtx(ctx);
+    c_mtl_pool_clear();
     releasePtrVec(ctx.jitOwned);
     mapClear(ctx.jitPipelines);
     releasePtrVec(ctx.builtinOwned);
@@ -669,9 +780,14 @@ pub def metalAdoptQueue(dev: Ptr, queue: Ptr): Void = {
                     jitPipelines: mapNew(),
                     jitOwned: vecNew(),
                     pendingCmd: cellNew(None),
+                    activeEnc: cellNew(None),
                     lastCommitted: cellNew(None),
                     tempRelease: vecNew(),
                     committedTempRelease: vecNew(),
+                    bufRelease: vecNew(),
+                    committedBufRelease: vecNew(),
+                    scratchRelease: vecNew(),
+                    committedScratchRelease: vecNew(),
                 };
                 cellSet(st.probed, true);
                 cellSet(st.ctx, Some(ctx));
@@ -726,6 +842,60 @@ def ensureCmdBuf(ctx: MetalCtx): Ptr = match cellGet(ctx.pendingCmd) {
     },
 }
 
+def ensureComputeEncoder(ctx: MetalCtx): Ptr = match @ctx.activeEnc {
+    Some(enc) -> enc,
+    None -> {
+        let cb = ensureCmdBuf(ctx);
+        let enc = msg0(cb, c_sel("computeCommandEncoder"));
+        let _ = msg0(enc, c_sel("retain"));
+        ctx.activeEnc <- Some(enc);
+        enc
+    },
+}
+
+/// Free all cached unified-memory `MTLBuffer` blocks currently held in the
+/// Metal buffer pool (live or in-flight GPU buffers are unaffected and will be
+/// released once their host/GPU references drop to zero).
+pub def clearMetalBufPool(): Void = c_mtl_pool_clear()
+
+/// Inspect hit/miss/return/eviction/cached-byte/cached-block statistics for
+/// the GPU-sync-safe Metal buffer pool (`(hits, misses, returns, evictions, cachedBytes, cachedBlocks)`).
+pub def metalBufPoolStatsRaw(): (Int, Int, Int, Int, Int, Int) =
+    withStack(48, (sp) -> {
+        c_mtl_pool_stats(sp);
+        (
+            readI64Le(sp, 0),
+            readI64Le(sp, 8),
+            readI64Le(sp, 16),
+            readI64Le(sp, 24),
+            readI64Le(sp, 32),
+            readI64Le(sp, 40)
+        )
+    })
+
+def acquireScratchBuf(ctx: MetalCtx, nbytes: Int): Option Ptr = {
+    let sz = if (nbytes > 0) nbytes else 64;
+    withStack(8, (sp) -> match c_mtl_pool_try_scratch(sz, sp) {
+        Some(p) -> {
+            vecPush(ctx.scratchRelease, p);
+            Some(p)
+        },
+        None -> {
+            let cap = readI64Le(sp, 0);
+            let allocSz = if (cap > 0) cap else sz;
+            let raw = msg2_i64(ctx.device, c_sel("newBufferWithLength:options:"), allocSz, 0);
+            let contentsPtr = msg0(raw, c_sel("contents"));
+            let reg = match ctx.objcReleaseFn {
+                Some(rel) -> c_mtl_pool_register(raw, contentsPtr, allocSz, rel, 1),
+                None -> 0,
+            };
+            if (reg != 0) vecPush(ctx.scratchRelease, raw)
+            else vecPush(ctx.tempRelease, raw);
+            Some(raw)
+        },
+    })
+}
+
 // Commit and wait for all pending Metal GPU operations (called automatically before CPU reads).
 pub def metalSync(): Void = match tryGetMetalActor() {
     None -> (),
@@ -737,32 +907,62 @@ pub def metalSync(): Void = match tryGetMetalActor() {
 
 // Allocate Unified Memory `MTLBuffer` (`MTLResourceStorageModeShared = 0`):
 // Returns `(cpuViewForeignPtr, gpuOwnerForeignPtr)` sharing the exact same physical RAM!
+// Reuses cached GPU-safe `MTLBuffer`s via `sdr_metal_pool_*` without entering the Metal actor on hit.
+// Note: pooled buffers are NOT zero-initialized; callers requiring zeros must call `metalFill`.
 pub def metalAllocShared(nbytes: Int64): (ForeignPtr, Option ForeignPtr) = {
-    let sz = if (nbytes > intToI64(0)) nbytes else intToI64(64);
-    let allocOpt = actorAsk(getMetalActor(), (st: MetalActorState) -> match getMetalCtxIn(st) {
-        None -> None,
-        Some(ctx) -> {
-            let mtlBuf = msg2_i64(ctx.device, c_sel("newBufferWithLength:options:"), sz, intToI64(0));
-            let contentsPtr = msg0(mtlBuf, c_sel("contents"));
-            let relAddr = match ctx.objcReleaseFn {
-                Some(rel) -> ptrToInt(rel),
-                None -> intToI64(0),
-            };
-            Some((ptrToInt(contentsPtr), ptrToInt(mtlBuf), relAddr))
+    let sz = if (nbytes > 0) nbytes else 64;
+    let fastRes = withStack(16, (sp) -> match c_mtl_pool_try_alloc(sz, sp, offset(sp, 8)) {
+        Some(mtlBuf) -> {
+            let cap = readI64Le(sp, 0);
+            let contentsAddr = readI64Le(sp, 8);
+            match ptrFromInt(contentsAddr) {
+                Some(contentsPtr) -> {
+                    let gpuOwner = foreignNew(mtlBuf, c_mtl_pool_release_ptr(), cap);
+                    let cpuView = foreignPtrBorrowed(contentsPtr);
+                    (Some((cpuView, Some(gpuOwner))), cap)
+                },
+                None -> {
+                    c_mtl_pool_release(mtlBuf);
+                    (None, cap)
+                },
+            }
         },
+        None -> (None, readI64Le(sp, 0)),
     });
-    match allocOpt {
-        None -> (foreignPtrAlloc(if (nbytes > intToI64(0)) nbytes else intToI64(4)), None),
-        Some((contentsAddr, mtlAddr, relAddr)) -> match (ptrFromInt(contentsAddr), ptrFromInt(mtlAddr)) {
-            (Some(contentsPtr), Some(mtlBuf)) -> {
-                let gpuOwner = match ptrFromInt(relAddr) {
-                    Some(rel) -> foreignPtrNew(mtlBuf, rel, sz),
-                    None -> foreignPtrBorrowed(mtlBuf),
-                };
-                let cpuView = foreignPtrBorrowed(contentsPtr);
-                (cpuView, Some(gpuOwner))
-            },
-            _ -> (foreignPtrAlloc(if (nbytes > intToI64(0)) nbytes else intToI64(4)), None),
+    match fastRes {
+        (Some(hit), _) -> hit,
+        (None, cap0) -> {
+            let allocSz = if (cap0 > 0) cap0 else sz;
+            let allocOpt = actorAsk(getMetalActor(), (st: MetalActorState) -> match getMetalCtxIn(st) {
+                None -> None,
+                Some(ctx) -> {
+                    let mtlBuf = msg2_i64(ctx.device, c_sel("newBufferWithLength:options:"), allocSz, 0);
+                    let contentsPtr = msg0(mtlBuf, c_sel("contents"));
+                    let (relAddr, pooled) = match ctx.objcReleaseFn {
+                        Some(rel) -> {
+                            let reg = c_mtl_pool_register(mtlBuf, contentsPtr, allocSz, rel, 0);
+                            if (reg != 0) (ptrToInt(c_mtl_pool_release_ptr()), 1)
+                            else (ptrToInt(rel), 0)
+                        },
+                        None -> (0, 0),
+                    };
+                    Some((ptrToInt(contentsPtr), ptrToInt(mtlBuf), relAddr, pooled))
+                },
+            });
+            match allocOpt {
+                None -> (foreignPtrAlloc(if (nbytes > 0) nbytes else 4), None),
+                Some((contentsAddr, mtlAddr, relAddr, _)) -> match (ptrFromInt(contentsAddr), ptrFromInt(mtlAddr)) {
+                    (Some(contentsPtr), Some(mtlBuf)) -> {
+                        let gpuOwner = match ptrFromInt(relAddr) {
+                            Some(rel) -> foreignNew(mtlBuf, rel, allocSz),
+                            None -> foreignPtrBorrowed(mtlBuf),
+                        };
+                        let cpuView = foreignPtrBorrowed(contentsPtr);
+                        (cpuView, Some(gpuOwner))
+                    },
+                    _ -> (foreignPtrAlloc(if (nbytes > 0) nbytes else 4), None),
+                },
+            }
         },
     }
 }
@@ -773,6 +973,7 @@ def retainGpuBufAddr(gpuOpt: Option ForeignPtr): Int64 = match gpuOpt {
     Some(fp) -> withForeignPtr(fp, (_) -> {
         let raw = c_fp_raw(fp);
         let _ = msg0(raw, c_sel("retain"));
+        c_mtl_pool_pin(raw);
         ptrToInt(raw)
     }),
     None -> intToI64(0),
@@ -780,14 +981,17 @@ def retainGpuBufAddr(gpuOpt: Option ForeignPtr): Int64 = match gpuOpt {
 
 def adoptRetainedBuf(ctx: MetalCtx, addr: Int64): Option Ptr = match ptrFromInt(addr) {
     Some(p) -> {
-        vecPush(ctx.tempRelease, p);
+        vecPush(ctx.bufRelease, p);
         Some(p)
     },
     None -> None,
 }
 
 def releaseAddrIfNonNull(addr: Int64): Void = match ptrFromInt(addr) {
-    Some(p) -> msg0_v(p, c_sel("release")),
+    Some(p) -> {
+        msg0_v(p, c_sel("release"));
+        c_mtl_pool_unpin(p)
+    },
     None -> (),
 }
 
@@ -812,6 +1016,7 @@ pub def metalSgemm(
         },
         Some(ctx) -> {
             let pool = c_pool_push();
+            endComputeEncoder(ctx);
             let cb = ensureCmdBuf(ctx);
             let bufA = adoptRetainedBuf(ctx, aAddr);
             let bufB = adoptRetainedBuf(ctx, bAddr);
@@ -874,6 +1079,7 @@ pub def metalBgemm(
         },
         Some(ctx) -> {
             let pool = c_pool_push();
+            endComputeEncoder(ctx);
             let cb = ensureCmdBuf(ctx);
             let bufA = adoptRetainedBuf(ctx, aAddr);
             let bufB = adoptRetainedBuf(ctx, bAddr);
@@ -940,6 +1146,47 @@ def dispatch1d(enc: Ptr, n: Int): Void = {
     )
 }
 
+def dispatch2d(enc: Ptr, w: Int, h: Int): Void = {
+    let gw = if (w > 0) w else 1;
+    let gh = if (h > 0) h else 1;
+    let tx = if (gw < 32) gw else 32;
+    let maxTy = 256 / tx;
+    let ty = if (gh < maxTy) gh else maxTy;
+    withAlloca(24, (gridSz) ->
+        withAlloca(24, (tgSz) -> {
+            scopedPtrWriteI64Le(gridSz, 0, gw);
+            scopedPtrWriteI64Le(gridSz, 8, gh);
+            scopedPtrWriteI64Le(gridSz, 16, 1);
+            scopedPtrWriteI64Le(tgSz, 0, tx);
+            scopedPtrWriteI64Le(tgSz, 8, ty);
+            scopedPtrWriteI64Le(tgSz, 16, 1);
+            msg2_v_spsp(enc, c_sel("dispatchThreads:threadsPerThreadgroup:"), gridSz, tgSz)
+        })
+    )
+}
+
+def dispatch3d(enc: Ptr, x: Int, y: Int, z: Int): Void = {
+    let gx = if (x > 0) x else 1;
+    let gy = if (y > 0) y else 1;
+    let gz = if (z > 0) z else 1;
+    let tx = if (gx < 32) gx else 32;
+    let rem1 = 256 / tx;
+    let ty = if (gy < rem1) gy else rem1;
+    let rem2 = 256 / (tx * ty);
+    let tz = if (gz < rem2) gz else rem2;
+    withAlloca(24, (gridSz) ->
+        withAlloca(24, (tgSz) -> {
+            scopedPtrWriteI64Le(gridSz, 0, gx);
+            scopedPtrWriteI64Le(gridSz, 8, gy);
+            scopedPtrWriteI64Le(gridSz, 16, gz);
+            scopedPtrWriteI64Le(tgSz, 0, tx);
+            scopedPtrWriteI64Le(tgSz, 8, ty);
+            scopedPtrWriteI64Le(tgSz, 16, tz);
+            msg2_v_spsp(enc, c_sel("dispatchThreads:threadsPerThreadgroup:"), gridSz, tgSz)
+        })
+    )
+}
+
 def dispatchGroups1d(enc: Ptr, nGroups: Int, tgSize: Int): Void =
     withAlloca(24, (gridSz) ->
         withAlloca(24, (tgSz) -> {
@@ -952,6 +1199,25 @@ def dispatchGroups1d(enc: Ptr, nGroups: Int, tgSize: Int): Void =
             msg2_v_spsp(enc, c_sel("dispatchThreadgroups:threadsPerThreadgroup:"), gridSz, tgSz)
         })
     )
+
+def dispatchGroups2d(enc: Ptr, gx: Int, gy: Int, tx: Int, ty: Int): Void =
+    withAlloca(24, (gridSz) ->
+        withAlloca(24, (tgSz) -> {
+            scopedPtrWriteI64Le(gridSz, 0, if (gx > 0) gx else 1);
+            scopedPtrWriteI64Le(gridSz, 8, if (gy > 0) gy else 1);
+            scopedPtrWriteI64Le(gridSz, 16, 1);
+            scopedPtrWriteI64Le(tgSz, 0, tx);
+            scopedPtrWriteI64Le(tgSz, 8, ty);
+            scopedPtrWriteI64Le(tgSz, 16, 1);
+            msg2_v_spsp(enc, c_sel("dispatchThreadgroups:threadsPerThreadgroup:"), gridSz, tgSz)
+        })
+    )
+
+def pickRowTgSize(dim: Int): Int =
+    if (dim <= 32) 32
+    else if (dim <= 64) 64
+    else if (dim <= 128) 128
+    else 256
 
 pub def metalBinopSame(op: Int, aGpu: Option ForeignPtr, bGpu: Option ForeignPtr, outGpu: Option ForeignPtr, n: Int): Void = {
     let aAddr = retainGpuBufAddr(aGpu);
@@ -967,15 +1233,13 @@ pub def metalBinopSame(op: Int, aGpu: Option ForeignPtr, bGpu: Option ForeignPtr
             let pool = c_pool_push();
             let kname = if (op == 0) "k_add" else if (op == 1) "k_sub" else if (op == 2) "k_mul" else "k_div";
             let pso = getPipeline(ctx, kname);
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
+            let enc = ensureComputeEncoder(ctx);
             msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, aAddr), intToI64(0), intToI64(0));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, bAddr), intToI64(0), intToI64(1));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), intToI64(0), intToI64(2));
             dispatch1d(enc, n);
-            msg0_v(enc, c_sel("endEncoding"));
             c_pool_pop(pool)
         },
     })
@@ -992,8 +1256,7 @@ pub def metalScaleOrAxpy(kname: String, aGpu: Option ForeignPtr, outGpu: Option 
         Some(ctx) -> {
             let pool = c_pool_push();
             let pso = getPipeline(ctx, kname);
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
+            let enc = ensureComputeEncoder(ctx);
             msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, aAddr), intToI64(0), intToI64(0));
@@ -1003,7 +1266,6 @@ pub def metalScaleOrAxpy(kname: String, aGpu: Option ForeignPtr, outGpu: Option 
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(4), intToI64(2))
             });
             dispatch1d(enc, n);
-            msg0_v(enc, c_sel("endEncoding"));
             c_pool_pop(pool)
         },
     })
@@ -1020,14 +1282,12 @@ pub def metalUnary2(kname: String, xGpu: Option ForeignPtr, outGpu: Option Forei
         Some(ctx) -> {
             let pool = c_pool_push();
             let pso = getPipeline(ctx, kname);
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
+            let enc = ensureComputeEncoder(ctx);
             msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), intToI64(0), intToI64(0));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), intToI64(0), intToI64(1));
             dispatch1d(enc, n);
-            msg0_v(enc, c_sel("endEncoding"));
             c_pool_pop(pool)
         },
     })
@@ -1046,15 +1306,13 @@ pub def metalUnary3(kname: String, aGpu: Option ForeignPtr, bGpu: Option Foreign
         Some(ctx) -> {
             let pool = c_pool_push();
             let pso = getPipeline(ctx, kname);
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
+            let enc = ensureComputeEncoder(ctx);
             msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, aAddr), intToI64(0), intToI64(0));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, bAddr), intToI64(0), intToI64(1));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), intToI64(0), intToI64(2));
             dispatch1d(enc, n);
-            msg0_v(enc, c_sel("endEncoding"));
             c_pool_pop(pool)
         },
     })
@@ -1085,8 +1343,7 @@ def encodeJitDispatchCtx(
     outAddr: Int64, scArr: ImmArray Float32, nSc: Int, n: Int
 ): Void = {
     let pool = c_pool_push();
-    let cb = ensureCmdBuf(ctx);
-    let enc = msg0(cb, c_sel("computeCommandEncoder"));
+    let enc = ensureComputeEncoder(ctx);
     msg1_v_p(enc, c_sel("setComputePipelineState:"), psoPtr);
     let selBuf = c_sel("setBuffer:offset:atIndex:");
     let selBytes = c_sel("setBytes:length:atIndex:");
@@ -1112,7 +1369,6 @@ def encodeJitDispatchCtx(
         msg3_v_spi64i64(enc, selBytes, nsp, intToI64(4), intToI64(nIn + 2))
     });
     dispatch1d(enc, n);
-    msg0_v(enc, c_sel("endEncoding"));
     c_pool_pop(pool)
 }
 
@@ -1292,8 +1548,7 @@ pub def metalAdamwStep(
         Some(ctx) -> {
             let pool = c_pool_push();
             let pso = getPipeline(ctx, "k_adamw");
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
+            let enc = ensureComputeEncoder(ctx);
             msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, pAddr), intToI64(0), intToI64(0));
@@ -1314,7 +1569,6 @@ pub def metalAdamwStep(
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(28), intToI64(7))
             });
             dispatch1d(enc, n);
-            msg0_v(enc, c_sel("endEncoding"));
             c_pool_pop(pool)
         },
     })
@@ -1331,8 +1585,7 @@ pub def metalUnaryFwd(op: Int, xGpu: Option ForeignPtr, outGpu: Option ForeignPt
         Some(ctx) -> {
             let pool = c_pool_push();
             let pso = getPipeline(ctx, "k_unary_fwd");
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
+            let enc = ensureComputeEncoder(ctx);
             msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), intToI64(0), intToI64(0));
@@ -1342,7 +1595,6 @@ pub def metalUnaryFwd(op: Int, xGpu: Option ForeignPtr, outGpu: Option ForeignPt
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(4), intToI64(2))
             });
             dispatch1d(enc, n);
-            msg0_v(enc, c_sel("endEncoding"));
             c_pool_pop(pool)
         },
     })
@@ -1361,8 +1613,7 @@ pub def metalUnaryBwd(op: Int, xGpu: Option ForeignPtr, yGpu: Option ForeignPtr,
         Some(ctx) -> {
             let pool = c_pool_push();
             let pso = getPipeline(ctx, "k_unary_bwd");
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
+            let enc = ensureComputeEncoder(ctx);
             msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), intToI64(0), intToI64(0));
@@ -1374,158 +1625,184 @@ pub def metalUnaryBwd(op: Int, xGpu: Option ForeignPtr, yGpu: Option ForeignPtr,
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(4), intToI64(4))
             });
             dispatch1d(enc, n);
-            msg0_v(enc, c_sel("endEncoding"));
             c_pool_pop(pool)
         },
     })
 }
 
-pub def metalRmsNormFwd(xGpu: Option ForeignPtr, wGpu: Option ForeignPtr, outGpu: Option ForeignPtr, rows: Int, dim: Int, eps: Float): Void = {
-    let xAddr = retainGpuBufAddr(xGpu);
-    let wAddr = retainGpuBufAddr(wGpu);
-    let oAddr = retainGpuBufAddr(outGpu);
-    actorAsk(getMetalActor(), (st: MetalActorState) -> match getMetalCtxIn(st) {
-        None -> {
-            releaseAddrIfNonNull(xAddr);
-            releaseAddrIfNonNull(wAddr);
-            releaseAddrIfNonNull(oAddr)
-        },
-        Some(ctx) -> {
-            let pool = c_pool_push();
-            let pso = getPipeline(ctx, "k_rms_fwd");
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
-            msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
-            let selBuf = c_sel("setBuffer:offset:atIndex:");
-            msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), intToI64(0), intToI64(0));
-            msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, wAddr), intToI64(0), intToI64(1));
-            msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), intToI64(0), intToI64(2));
-            withAlloca(12, (sp) -> {
-                scopedPtrWriteI32Le(sp, 0, rows);
-                scopedPtrWriteI32Le(sp, 4, dim);
-                scopedPtrWriteF32Le(sp, 8, floatToF32(eps));
-                msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(12), intToI64(3))
-            });
-            dispatchGroups1d(enc, rows, 256);
-            msg0_v(enc, c_sel("endEncoding"));
-            c_pool_pop(pool)
-        },
-    })
-}
+pub def metalRmsNormFwd(xGpu: Option ForeignPtr, wGpu: Option ForeignPtr, outGpu: Option ForeignPtr, rows: Int, dim: Int, eps: Float): Void =
+    if (rows <= 0 || dim <= 0) ()
+    else {
+        let xAddr = retainGpuBufAddr(xGpu);
+        let wAddr = retainGpuBufAddr(wGpu);
+        let oAddr = retainGpuBufAddr(outGpu);
+        actorAsk(getMetalActor(), (st: MetalActorState) -> match getMetalCtxIn(st) {
+            None -> {
+                releaseAddrIfNonNull(xAddr);
+                releaseAddrIfNonNull(wAddr);
+                releaseAddrIfNonNull(oAddr)
+            },
+            Some(ctx) -> {
+                let pool = c_pool_push();
+                let pso = getPipeline(ctx, "k_rms_fwd");
+                let enc = ensureComputeEncoder(ctx);
+                msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
+                let selBuf = c_sel("setBuffer:offset:atIndex:");
+                msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), 0, 0);
+                msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, wAddr), 0, 1);
+                msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), 0, 2);
+                withStack(16, (sp) -> {
+                    writeI32Le(sp, 0, rows);
+                    writeI32Le(sp, 4, dim);
+                    writeF32Le(sp, 8, floatToF32(eps));
+                    writeI32Le(sp, 12, 0);
+                    msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 16, 3)
+                });
+                dispatchGroups1d(enc, rows, pickRowTgSize(dim));
+                c_pool_pop(pool)
+            },
+        })
+    }
 
-pub def metalRmsNormBwd(xGpu: Option ForeignPtr, wGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxGpu: Option ForeignPtr, gwGpu: Option ForeignPtr, rows: Int, dim: Int, eps: Float): Void = {
-    let xAddr = retainGpuBufAddr(xGpu);
-    let wAddr = retainGpuBufAddr(wGpu);
-    let gyAddr = retainGpuBufAddr(gyGpu);
-    let gxAddr = retainGpuBufAddr(gxGpu);
-    let gwAddr = retainGpuBufAddr(gwGpu);
-    actorAsk(getMetalActor(), (st: MetalActorState) -> match getMetalCtxIn(st) {
-        None -> {
-            releaseAddrIfNonNull(xAddr); releaseAddrIfNonNull(wAddr);
-            releaseAddrIfNonNull(gyAddr); releaseAddrIfNonNull(gxAddr); releaseAddrIfNonNull(gwAddr)
-        },
-        Some(ctx) -> {
-            let pool = c_pool_push();
-            let invSz = if (rows > 0) intToI64(rows) * intToI64(4) else intToI64(64);
-            let invRaw = msg2_i64(ctx.device, c_sel("newBufferWithLength:options:"), invSz, intToI64(0));
-            vecPush(ctx.tempRelease, invRaw);
-            let invBuf = Some(invRaw);
-            let xBuf = adoptRetainedBuf(ctx, xAddr);
-            let wBuf = adoptRetainedBuf(ctx, wAddr);
-            let gyBuf = adoptRetainedBuf(ctx, gyAddr);
-            let gxBuf = adoptRetainedBuf(ctx, gxAddr);
-            let gwBuf = adoptRetainedBuf(ctx, gwAddr);
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
-            let selBuf = c_sel("setBuffer:offset:atIndex:");
-            let selBytes = c_sel("setBytes:length:atIndex:");
-            withAlloca(12, (sp) -> {
-                scopedPtrWriteI32Le(sp, 0, rows);
-                scopedPtrWriteI32Le(sp, 4, dim);
-                scopedPtrWriteF32Le(sp, 8, floatToF32(eps));
-                msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, "k_rms_bwd_x"));
-                msg3_v_pi64i64(enc, selBuf, xBuf, intToI64(0), intToI64(0));
-                msg3_v_pi64i64(enc, selBuf, wBuf, intToI64(0), intToI64(1));
-                msg3_v_pi64i64(enc, selBuf, gyBuf, intToI64(0), intToI64(2));
-                msg3_v_pi64i64(enc, selBuf, gxBuf, intToI64(0), intToI64(3));
-                msg3_v_pi64i64(enc, selBuf, invBuf, intToI64(0), intToI64(4));
-                msg3_v_spi64i64(enc, selBytes, sp, intToI64(12), intToI64(5));
-                dispatchGroups1d(enc, rows, 256);
+pub def metalRmsNormBwdEx(
+    xGpu: Option ForeignPtr, wGpu: Option ForeignPtr, gyGpu: Option ForeignPtr,
+    gxGpu: Option ForeignPtr, gwGpu: Option ForeignPtr,
+    rows: Int, dim: Int, eps: Float, needX: Bool, needW: Bool
+): Void =
+    if (dim <= 0 || (!needX && !needW)) ()
+    else if (rows <= 0) {
+        if (needW) metalFill(gwGpu, floatToF32(0.0), dim) else ()
+    } else {
+        let xAddr = retainGpuBufAddr(xGpu);
+        let wAddr = retainGpuBufAddr(wGpu);
+        let gyAddr = retainGpuBufAddr(gyGpu);
+        let gxAddr = retainGpuBufAddr(gxGpu);
+        let gwAddr = retainGpuBufAddr(gwGpu);
+        actorAsk(getMetalActor(), (st: MetalActorState) -> match getMetalCtxIn(st) {
+            None -> {
+                releaseAddrIfNonNull(xAddr); releaseAddrIfNonNull(wAddr);
+                releaseAddrIfNonNull(gyAddr); releaseAddrIfNonNull(gxAddr); releaseAddrIfNonNull(gwAddr)
+            },
+            Some(ctx) -> {
+                let pool = c_pool_push();
+                let xBuf = adoptRetainedBuf(ctx, xAddr);
+                let wBuf = adoptRetainedBuf(ctx, wAddr);
+                let gyBuf = adoptRetainedBuf(ctx, gyAddr);
+                let gxBuf = adoptRetainedBuf(ctx, gxAddr);
+                let gwBuf = adoptRetainedBuf(ctx, gwAddr);
+                let invBuf = if (needW) acquireScratchBuf(ctx, rows * 4) else xBuf;
+                let enc = ensureComputeEncoder(ctx);
+                let selBuf = c_sel("setBuffer:offset:atIndex:");
+                let selBytes = c_sel("setBytes:length:atIndex:");
+                let flags = (if (needX) 1 else 0) + (if (needW) 2 else 0);
+                withStack(16, (sp) -> {
+                    writeI32Le(sp, 0, rows);
+                    writeI32Le(sp, 4, dim);
+                    writeF32Le(sp, 8, floatToF32(eps));
+                    writeI32Le(sp, 12, flags);
+                    msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, "k_rms_bwd_x"));
+                    msg3_v_pi64i64(enc, selBuf, xBuf, 0, 0);
+                    msg3_v_pi64i64(enc, selBuf, wBuf, 0, 1);
+                    msg3_v_pi64i64(enc, selBuf, gyBuf, 0, 2);
+                    msg3_v_pi64i64(enc, selBuf, gxBuf, 0, 3);
+                    msg3_v_pi64i64(enc, selBuf, invBuf, 0, 4);
+                    msg3_v_spi64i64(enc, selBytes, sp, 16, 5);
+                    dispatchGroups1d(enc, rows, pickRowTgSize(dim))
+                });
+                if (needW) {
+                    let colTiles = (dim + 31) / 32;
+                    let rawChunks = if (rows <= 64) 1 else (rows + 127) / 128;
+                    let nChunks = if (rawChunks > 64) 64 else rawChunks;
+                    let partialBuf = if (nChunks > 1) acquireScratchBuf(ctx, nChunks * dim * 4) else gwBuf;
+                    withStack(16, (sp) -> {
+                        writeI32Le(sp, 0, rows);
+                        writeI32Le(sp, 4, dim);
+                        writeI32Le(sp, 8, nChunks);
+                        writeI32Le(sp, 12, 1);
+                        msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, "k_rms_bwd_w_s1"));
+                        msg3_v_pi64i64(enc, selBuf, xBuf, 0, 0);
+                        msg3_v_pi64i64(enc, selBuf, gyBuf, 0, 1);
+                        msg3_v_pi64i64(enc, selBuf, invBuf, 0, 2);
+                        msg3_v_pi64i64(enc, selBuf, partialBuf, 0, 3);
+                        msg3_v_spi64i64(enc, selBytes, sp, 16, 4);
+                        dispatchGroups2d(enc, colTiles, nChunks, 32, 8);
+                        if (nChunks > 1) {
+                            msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, "k_col_sum_s2"));
+                            msg3_v_pi64i64(enc, selBuf, partialBuf, 0, 0);
+                            msg3_v_pi64i64(enc, selBuf, gwBuf, 0, 1);
+                            msg3_v_spi64i64(enc, selBytes, sp, 16, 2);
+                            dispatch1d(enc, dim)
+                        } else ()
+                    })
+                } else ();
+                c_pool_pop(pool)
+            },
+        })
+    }
 
-                msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, "k_rms_bwd_w"));
-                msg3_v_pi64i64(enc, selBuf, xBuf, intToI64(0), intToI64(0));
-                msg3_v_pi64i64(enc, selBuf, gyBuf, intToI64(0), intToI64(1));
-                msg3_v_pi64i64(enc, selBuf, invBuf, intToI64(0), intToI64(2));
-                msg3_v_pi64i64(enc, selBuf, gwBuf, intToI64(0), intToI64(3));
-                msg3_v_spi64i64(enc, selBytes, sp, intToI64(12), intToI64(4));
-                dispatch1d(enc, dim)
-            });
-            msg0_v(enc, c_sel("endEncoding"));
-            c_pool_pop(pool)
-        },
-    })
-}
+pub def metalRmsNormBwd(xGpu: Option ForeignPtr, wGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxGpu: Option ForeignPtr, gwGpu: Option ForeignPtr, rows: Int, dim: Int, eps: Float): Void =
+    metalRmsNormBwdEx(xGpu, wGpu, gyGpu, gxGpu, gwGpu, rows, dim, eps, true, true)
 
-pub def metalSoftmaxFwd(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, rows: Int, cols: Int): Void = {
-    let xAddr = retainGpuBufAddr(xGpu);
-    let oAddr = retainGpuBufAddr(outGpu);
-    actorAsk(getMetalActor(), (st: MetalActorState) -> match getMetalCtxIn(st) {
-        None -> {
-            releaseAddrIfNonNull(xAddr);
-            releaseAddrIfNonNull(oAddr)
-        },
-        Some(ctx) -> {
-            let pool = c_pool_push();
-            let pso = getPipeline(ctx, "k_sm_fwd");
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
-            msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
-            let selBuf = c_sel("setBuffer:offset:atIndex:");
-            msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), intToI64(0), intToI64(0));
-            msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), intToI64(0), intToI64(1));
-            withAlloca(8, (sp) -> {
-                scopedPtrWriteI32Le(sp, 0, rows);
-                scopedPtrWriteI32Le(sp, 4, cols);
-                msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(8), intToI64(2))
-            });
-            dispatchGroups1d(enc, rows, 256);
-            msg0_v(enc, c_sel("endEncoding"));
-            c_pool_pop(pool)
-        },
-    })
-}
+pub def metalSoftmaxFwd(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, rows: Int, cols: Int): Void =
+    if (rows <= 0 || cols <= 0) ()
+    else {
+        let xAddr = retainGpuBufAddr(xGpu);
+        let oAddr = retainGpuBufAddr(outGpu);
+        actorAsk(getMetalActor(), (st: MetalActorState) -> match getMetalCtxIn(st) {
+            None -> {
+                releaseAddrIfNonNull(xAddr);
+                releaseAddrIfNonNull(oAddr)
+            },
+            Some(ctx) -> {
+                let pool = c_pool_push();
+                let pso = getPipeline(ctx, "k_sm_fwd");
+                let enc = ensureComputeEncoder(ctx);
+                msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
+                let selBuf = c_sel("setBuffer:offset:atIndex:");
+                msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), 0, 0);
+                msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), 0, 1);
+                withStack(8, (sp) -> {
+                    writeI32Le(sp, 0, rows);
+                    writeI32Le(sp, 4, cols);
+                    msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 8, 2)
+                });
+                dispatchGroups1d(enc, rows, pickRowTgSize(cols));
+                c_pool_pop(pool)
+            },
+        })
+    }
 
-pub def metalSoftmaxBwd(yGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxGpu: Option ForeignPtr, rows: Int, cols: Int): Void = {
-    let yAddr = retainGpuBufAddr(yGpu);
-    let gyAddr = retainGpuBufAddr(gyGpu);
-    let gxAddr = retainGpuBufAddr(gxGpu);
-    actorAsk(getMetalActor(), (st: MetalActorState) -> match getMetalCtxIn(st) {
-        None -> {
-            releaseAddrIfNonNull(yAddr);
-            releaseAddrIfNonNull(gyAddr);
-            releaseAddrIfNonNull(gxAddr)
-        },
-        Some(ctx) -> {
-            let pool = c_pool_push();
-            let pso = getPipeline(ctx, "k_sm_bwd");
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
-            msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
-            let selBuf = c_sel("setBuffer:offset:atIndex:");
-            msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, yAddr), intToI64(0), intToI64(0));
-            msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, gyAddr), intToI64(0), intToI64(1));
-            msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, gxAddr), intToI64(0), intToI64(2));
-            withAlloca(8, (sp) -> {
-                scopedPtrWriteI32Le(sp, 0, rows);
-                scopedPtrWriteI32Le(sp, 4, cols);
-                msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(8), intToI64(3))
-            });
-            dispatchGroups1d(enc, rows, 256);
-            msg0_v(enc, c_sel("endEncoding"));
-            c_pool_pop(pool)
-        },
-    })
-}
+pub def metalSoftmaxBwd(yGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxGpu: Option ForeignPtr, rows: Int, cols: Int): Void =
+    if (rows <= 0 || cols <= 0) ()
+    else {
+        let yAddr = retainGpuBufAddr(yGpu);
+        let gyAddr = retainGpuBufAddr(gyGpu);
+        let gxAddr = retainGpuBufAddr(gxGpu);
+        actorAsk(getMetalActor(), (st: MetalActorState) -> match getMetalCtxIn(st) {
+            None -> {
+                releaseAddrIfNonNull(yAddr);
+                releaseAddrIfNonNull(gyAddr);
+                releaseAddrIfNonNull(gxAddr)
+            },
+            Some(ctx) -> {
+                let pool = c_pool_push();
+                let pso = getPipeline(ctx, "k_sm_bwd");
+                let enc = ensureComputeEncoder(ctx);
+                msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
+                let selBuf = c_sel("setBuffer:offset:atIndex:");
+                msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, yAddr), 0, 0);
+                msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, gyAddr), 0, 1);
+                msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, gxAddr), 0, 2);
+                withStack(8, (sp) -> {
+                    writeI32Le(sp, 0, rows);
+                    writeI32Le(sp, 4, cols);
+                    msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 8, 3)
+                });
+                dispatchGroups1d(enc, rows, pickRowTgSize(cols));
+                c_pool_pop(pool)
+            },
+        })
+    }
 
 pub def metalRope(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, b: Int, s: Int, h: Int, hd: Int, th: Float, bwd: Bool): Void = {
     let xAddr = retainGpuBufAddr(xGpu);
@@ -1538,8 +1815,7 @@ pub def metalRope(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, b: Int, s:
         Some(ctx) -> {
             let pool = c_pool_push();
             let pso = getPipeline(ctx, "k_rope");
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
+            let enc = ensureComputeEncoder(ctx);
             msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), intToI64(0), intToI64(0));
@@ -1554,7 +1830,6 @@ pub def metalRope(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, b: Int, s:
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(24), intToI64(2))
             });
             dispatch1d(enc, b * s * h * (hd / 2));
-            msg0_v(enc, c_sel("endEncoding"));
             c_pool_pop(pool)
         },
     })
@@ -1571,8 +1846,7 @@ pub def metalTranspose2d(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, row
         Some(ctx) -> {
             let pool = c_pool_push();
             let pso = getPipeline(ctx, "k_t2d");
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
+            let enc = ensureComputeEncoder(ctx);
             msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), intToI64(0), intToI64(0));
@@ -1583,7 +1857,6 @@ pub def metalTranspose2d(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, row
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(8), intToI64(2))
             });
             dispatch1d(enc, rows * cols);
-            msg0_v(enc, c_sel("endEncoding"));
             c_pool_pop(pool)
         },
     })
@@ -1600,8 +1873,7 @@ pub def metalTranspose0213(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, d
         Some(ctx) -> {
             let pool = c_pool_push();
             let pso = getPipeline(ctx, "k_t0213");
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
+            let enc = ensureComputeEncoder(ctx);
             msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), intToI64(0), intToI64(0));
@@ -1614,7 +1886,6 @@ pub def metalTranspose0213(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, d
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(16), intToI64(2))
             });
             dispatch1d(enc, d0 * d1 * d2 * d3);
-            msg0_v(enc, c_sel("endEncoding"));
             c_pool_pop(pool)
         },
     })
@@ -1627,8 +1898,7 @@ pub def metalCausalMaskAdd(sGpu: Option ForeignPtr, bh: Int, seq: Int): Void = {
         Some(ctx) -> {
             let pool = c_pool_push();
             let pso = getPipeline(ctx, "k_causal");
-            let cb = ensureCmdBuf(ctx);
-            let enc = msg0(cb, c_sel("computeCommandEncoder"));
+            let enc = ensureComputeEncoder(ctx);
             msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
             msg3_v_pi64i64(enc, c_sel("setBuffer:offset:atIndex:"), adoptRetainedBuf(ctx, sAddr), intToI64(0), intToI64(0));
             withAlloca(8, (sp) -> {
@@ -1637,7 +1907,6 @@ pub def metalCausalMaskAdd(sGpu: Option ForeignPtr, bh: Int, seq: Int): Void = {
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(8), intToI64(1))
             });
             dispatch1d(enc, bh * seq * seq);
-            msg0_v(enc, c_sel("endEncoding"));
             c_pool_pop(pool)
         },
     })
@@ -1656,8 +1925,7 @@ pub def metalFill(dstGpu: Option ForeignPtr, val: Float32, n: Int): Void =
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_fill");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 msg3_v_pi64i64(enc, c_sel("setBuffer:offset:atIndex:"), adoptRetainedBuf(ctx, dAddr), 0, 0);
                 withStack(4, (sp) -> {
@@ -1665,7 +1933,6 @@ pub def metalFill(dstGpu: Option ForeignPtr, val: Float32, n: Int): Void =
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 4, 1)
                 });
                 dispatch1d(enc, n);
-                msg0_v(enc, c_sel("endEncoding"));
                 c_pool_pop(pool)
             },
         })
@@ -1698,8 +1965,7 @@ pub def metalPowScalarBwd(aGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxG
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_pow_scalar_bwd");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, aAddr), 0, 0);
@@ -1710,7 +1976,6 @@ pub def metalPowScalarBwd(aGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxG
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 4, 3)
                 });
                 dispatch1d(enc, n);
-                msg0_v(enc, c_sel("endEncoding"));
                 c_pool_pop(pool)
             },
         })
@@ -1729,8 +1994,7 @@ pub def metalClampFwd(aGpu: Option ForeignPtr, outGpu: Option ForeignPtr, lo: Fl
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_clamp_fwd");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, aAddr), 0, 0);
@@ -1741,7 +2005,6 @@ pub def metalClampFwd(aGpu: Option ForeignPtr, outGpu: Option ForeignPtr, lo: Fl
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 8, 2)
                 });
                 dispatch1d(enc, n);
-                msg0_v(enc, c_sel("endEncoding"));
                 c_pool_pop(pool)
             },
         })
@@ -1762,8 +2025,7 @@ pub def metalClampBwd(aGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxGpu: 
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_clamp_bwd");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, aAddr), 0, 0);
@@ -1775,7 +2037,6 @@ pub def metalClampBwd(aGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxGpu: 
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 8, 3)
                 });
                 dispatch1d(enc, n);
-                msg0_v(enc, c_sel("endEncoding"));
                 c_pool_pop(pool)
             },
         })
@@ -1800,8 +2061,7 @@ pub def metalLeakyReluBwd(aGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxG
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_leaky_relu_bwd");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, aAddr), 0, 0);
@@ -1812,7 +2072,6 @@ pub def metalLeakyReluBwd(aGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxG
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 4, 3)
                 });
                 dispatch1d(enc, n);
-                msg0_v(enc, c_sel("endEncoding"));
                 c_pool_pop(pool)
             },
         })
@@ -1831,8 +2090,7 @@ pub def metalBcastVecScalar(op: Int, aGpu: Option ForeignPtr, bGpu: Option Forei
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_bcast_vec_scalar");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, aAddr), 0, 0);
@@ -1844,7 +2102,6 @@ pub def metalBcastVecScalar(op: Int, aGpu: Option ForeignPtr, bGpu: Option Forei
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 8, 3)
                 });
                 dispatch1d(enc, n);
-                msg0_v(enc, c_sel("endEncoding"));
                 c_pool_pop(pool)
             },
         })
@@ -1863,8 +2120,7 @@ pub def metalBcast2d(isRow: Bool, op: Int, aGpu: Option ForeignPtr, bGpu: Option
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, if (isRow) "k_bcast_2d_row" else "k_bcast_2d_col");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, aAddr), 0, 0);
@@ -1877,8 +2133,7 @@ pub def metalBcast2d(isRow: Bool, op: Int, aGpu: Option ForeignPtr, bGpu: Option
                     writeI32Le(sp, 12, if (bSecond) 1 else 0);
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 16, 3)
                 });
-                dispatch1d(enc, d0 * d1);
-                msg0_v(enc, c_sel("endEncoding"));
+                dispatch2d(enc, d1, d0);
                 c_pool_pop(pool)
             },
         })
@@ -1897,8 +2152,7 @@ pub def metalBcast3dMid(op: Int, aGpu: Option ForeignPtr, bGpu: Option ForeignPt
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_bcast_3d_mid");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, aAddr), 0, 0);
@@ -1912,8 +2166,7 @@ pub def metalBcast3dMid(op: Int, aGpu: Option ForeignPtr, bGpu: Option ForeignPt
                     writeI32Le(sp, 16, if (bMid) 1 else 0);
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 20, 3)
                 });
-                dispatch1d(enc, d0 * d1 * d2);
-                msg0_v(enc, c_sel("endEncoding"));
+                dispatch3d(enc, d2, d1, d0);
                 c_pool_pop(pool)
             },
         })
@@ -1937,8 +2190,7 @@ pub def metalBcastNd(
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_bcast_nd");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, aAddr), 0, 0);
@@ -1965,7 +2217,6 @@ pub def metalBcastNd(
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 204, 3)
                 });
                 dispatch1d(enc, total);
-                msg0_v(enc, c_sel("endEncoding"));
                 c_pool_pop(pool)
             },
         })
@@ -1984,12 +2235,11 @@ pub def metalReduceAllToBuf(srcGpu: Option ForeignPtr, dstGpu: Option ForeignPtr
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_reduce_all_stage1");
-                let cb = ensureCmdBuf(ctx);
                 let sBuf = adoptRetainedBuf(ctx, sAddr);
                 let dBuf = adoptRetainedBuf(ctx, dAddr);
                 let rawGroups = (n + 255) / 256;
                 let nGroups = if (rawGroups < 1) 1 else if (rawGroups > 256) 256 else rawGroups;
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 let selBytes = c_sel("setBytes:length:atIndex:");
                 if (nGroups == 1) {
@@ -2000,11 +2250,9 @@ pub def metalReduceAllToBuf(srcGpu: Option ForeignPtr, dstGpu: Option ForeignPtr
                         writeI32Le(sp, 0, n);
                         msg3_v_spi64i64(enc, selBytes, sp, 4, 2)
                     });
-                    dispatchGroups1d(enc, 1, 256)
+                    dispatchGroups1d(enc, 1, pickRowTgSize(n))
                 } else {
-                    let tmpRaw = msg2_i64(ctx.device, c_sel("newBufferWithLength:options:"), nGroups * 4, 0);
-                    vecPush(ctx.tempRelease, tmpRaw);
-                    let tmpBuf = Some(tmpRaw);
+                    let tmpBuf = acquireScratchBuf(ctx, nGroups * 4);
                     msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                     msg3_v_pi64i64(enc, selBuf, sBuf, 0, 0);
                     msg3_v_pi64i64(enc, selBuf, tmpBuf, 0, 1);
@@ -2021,9 +2269,8 @@ pub def metalReduceAllToBuf(srcGpu: Option ForeignPtr, dstGpu: Option ForeignPtr
                         writeI32Le(sp, 0, nGroups);
                         msg3_v_spi64i64(enc, selBytes, sp, 4, 2)
                     });
-                    dispatchGroups1d(enc, 1, 256)
+                    dispatchGroups1d(enc, 1, pickRowTgSize(nGroups))
                 };
-                msg0_v(enc, c_sel("endEncoding"));
                 c_pool_pop(pool)
             },
         })
@@ -2041,32 +2288,82 @@ pub def metalSumAxis(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, outer: 
             },
             Some(ctx) -> {
                 let pool = c_pool_push();
-                let totOut = outer * inner;
-                let useTg = dim >= 32 && totOut <= 4096;
-                let kname = if (inner == 1) {
-                    if (dim >= 32) "k_sum_axis_last_tg" else "k_sum_axis_strided_1d"
-                } else {
-                    if (useTg) "k_sum_axis_strided_tg" else "k_sum_axis_strided_1d"
-                };
-                let pso = getPipeline(ctx, kname);
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
-                msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
+                let xBuf = adoptRetainedBuf(ctx, xAddr);
+                let oBuf = adoptRetainedBuf(ctx, oAddr);
+                let enc = ensureComputeEncoder(ctx);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
-                msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), 0, 0);
-                msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), 0, 1);
-                withStack(12, (sp) -> {
-                    writeI32Le(sp, 0, outer);
-                    writeI32Le(sp, 4, dim);
-                    writeI32Le(sp, 8, inner);
-                    msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 12, 2)
-                });
-                if (kname == "k_sum_axis_last_tg" || kname == "k_sum_axis_strided_tg") {
-                    dispatchGroups1d(enc, totOut, 256)
+                let selBytes = c_sel("setBytes:length:atIndex:");
+                if (inner == 1) {
+                    if (dim >= 16) {
+                        msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, "k_sum_axis_last_tg"));
+                        msg3_v_pi64i64(enc, selBuf, xBuf, 0, 0);
+                        msg3_v_pi64i64(enc, selBuf, oBuf, 0, 1);
+                        withStack(12, (sp) -> {
+                            writeI32Le(sp, 0, outer);
+                            writeI32Le(sp, 4, dim);
+                            writeI32Le(sp, 8, 1);
+                            msg3_v_spi64i64(enc, selBytes, sp, 12, 2)
+                        });
+                        dispatchGroups1d(enc, outer, pickRowTgSize(dim))
+                    } else {
+                        msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, "k_sum_axis_strided_1d"));
+                        msg3_v_pi64i64(enc, selBuf, xBuf, 0, 0);
+                        msg3_v_pi64i64(enc, selBuf, oBuf, 0, 1);
+                        withStack(12, (sp) -> {
+                            writeI32Le(sp, 0, outer);
+                            writeI32Le(sp, 4, dim);
+                            writeI32Le(sp, 8, 1);
+                            msg3_v_spi64i64(enc, selBytes, sp, 12, 2)
+                        });
+                        dispatch2d(enc, 1, outer)
+                    }
+                } else if (inner >= 4 && dim >= 16) {
+                    // Coalesced 2D tiled reduction along `dim` with 32 consecutive `inner` lanes
+                    let colTiles = (inner + 31) / 32;
+                    let baseGroups = outer * colTiles;
+                    let maxDimChunks = (dim + 63) / 64;
+                    let nChunks = if (baseGroups >= 64 || dim <= 64) 1
+                                  else {
+                                      let want = 64 / baseGroups;
+                                      let c1 = if (want < 1) 1 else want;
+                                      let c2 = if (c1 > maxDimChunks) maxDimChunks else c1;
+                                      if (c2 > 64) 64 else c2
+                                  };
+                    let partialBuf = if (nChunks > 1) acquireScratchBuf(ctx, outer * nChunks * inner * 4) else oBuf;
+                    withStack(16, (sp) -> {
+                        writeI32Le(sp, 0, outer);
+                        writeI32Le(sp, 4, dim);
+                        writeI32Le(sp, 8, inner);
+                        writeI32Le(sp, 12, nChunks);
+                        msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, "k_sum_axis_strided_tile_s1"));
+                        msg3_v_pi64i64(enc, selBuf, xBuf, 0, 0);
+                        msg3_v_pi64i64(enc, selBuf, partialBuf, 0, 1);
+                        msg3_v_spi64i64(enc, selBytes, sp, 16, 2);
+                        dispatchGroups2d(enc, colTiles, outer * nChunks, 32, 8);
+                        if (nChunks > 1) {
+                            msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, "k_sum_axis_strided_tile_s2"));
+                            msg3_v_pi64i64(enc, selBuf, partialBuf, 0, 0);
+                            msg3_v_pi64i64(enc, selBuf, oBuf, 0, 1);
+                            msg3_v_spi64i64(enc, selBytes, sp, 16, 2);
+                            dispatch2d(enc, inner, outer)
+                        } else ()
+                    })
                 } else {
-                    dispatch1d(enc, totOut)
+                    let totOut = outer * inner;
+                    let useTg = dim >= 32 && totOut <= 4096;
+                    let kname = if (useTg) "k_sum_axis_strided_tg" else "k_sum_axis_strided_1d";
+                    msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, kname));
+                    msg3_v_pi64i64(enc, selBuf, xBuf, 0, 0);
+                    msg3_v_pi64i64(enc, selBuf, oBuf, 0, 1);
+                    withStack(12, (sp) -> {
+                        writeI32Le(sp, 0, outer);
+                        writeI32Le(sp, 4, dim);
+                        writeI32Le(sp, 8, inner);
+                        msg3_v_spi64i64(enc, selBytes, sp, 12, 2)
+                    });
+                    if (useTg) dispatchGroups1d(enc, totOut, pickRowTgSize(dim))
+                    else dispatch2d(enc, inner, outer)
                 };
-                msg0_v(enc, c_sel("endEncoding"));
                 c_pool_pop(pool)
             },
         })
@@ -2085,8 +2382,7 @@ pub def metalSumAxisBwd(gyGpu: Option ForeignPtr, gxGpu: Option ForeignPtr, oute
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_sum_axis_bwd");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, gyAddr), 0, 0);
@@ -2097,8 +2393,7 @@ pub def metalSumAxisBwd(gyGpu: Option ForeignPtr, gxGpu: Option ForeignPtr, oute
                     writeI32Le(sp, 8, inner);
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 12, 2)
                 });
-                dispatch1d(enc, tot);
-                msg0_v(enc, c_sel("endEncoding"));
+                dispatch3d(enc, inner, dim, outer);
                 c_pool_pop(pool)
             },
         })
@@ -2127,8 +2422,7 @@ pub def metalBcastReduceNd(
                 let pool = c_pool_push();
                 let useTg = dstTotal < 256 && redTotal >= 32;
                 let pso = getPipeline(ctx, if (useTg) "k_bcast_reduce_tg" else "k_bcast_reduce_1d");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, sAddr), 0, 0);
@@ -2157,8 +2451,7 @@ pub def metalBcastReduceNd(
                     };
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 272, 2)
                 });
-                if (useTg) dispatchGroups1d(enc, dstTotal, 256) else dispatch1d(enc, dstTotal);
-                msg0_v(enc, c_sel("endEncoding"));
+                if (useTg) dispatchGroups1d(enc, dstTotal, pickRowTgSize(redTotal)) else dispatch1d(enc, dstTotal);
                 c_pool_pop(pool)
             },
         })
@@ -2177,8 +2470,7 @@ pub def metalLogSumExpFwd(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, ro
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_lse_fwd");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), 0, 0);
@@ -2188,8 +2480,7 @@ pub def metalLogSumExpFwd(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, ro
                     writeI32Le(sp, 4, cols);
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 8, 2)
                 });
-                dispatchGroups1d(enc, rows, 256);
-                msg0_v(enc, c_sel("endEncoding"));
+                dispatchGroups1d(enc, rows, pickRowTgSize(cols));
                 c_pool_pop(pool)
             },
         })
@@ -2211,8 +2502,7 @@ pub def metalLogSumExpBwd(xGpu: Option ForeignPtr, lseGpu: Option ForeignPtr, gy
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_lse_bwd");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), 0, 0);
@@ -2224,16 +2514,15 @@ pub def metalLogSumExpBwd(xGpu: Option ForeignPtr, lseGpu: Option ForeignPtr, gy
                     writeI32Le(sp, 4, cols);
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 8, 4)
                 });
-                dispatch1d(enc, tot);
-                msg0_v(enc, c_sel("endEncoding"));
+                dispatch2d(enc, cols, rows);
                 c_pool_pop(pool)
             },
         })
     }
 }
 
-def dispatchSliceKernel(kname: String, aGpu: Option ForeignPtr, bGpu: Option ForeignPtr, outer: Int, inDim: Int, inner: Int, start: Int, len: Int, nThreads: Int): Void =
-    if (nThreads <= 0) ()
+def dispatchSliceKernel(kname: String, aGpu: Option ForeignPtr, bGpu: Option ForeignPtr, outer: Int, inDim: Int, inner: Int, start: Int, len: Int, gridY: Int): Void =
+    if (outer <= 0 || inner <= 0 || gridY <= 0) ()
     else {
         let aAddr = retainGpuBufAddr(aGpu);
         let bAddr = retainGpuBufAddr(bGpu);
@@ -2244,8 +2533,7 @@ def dispatchSliceKernel(kname: String, aGpu: Option ForeignPtr, bGpu: Option For
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, kname);
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, aAddr), 0, 0);
@@ -2258,21 +2546,20 @@ def dispatchSliceKernel(kname: String, aGpu: Option ForeignPtr, bGpu: Option For
                     writeI32Le(sp, 16, len);
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 20, 2)
                 });
-                dispatch1d(enc, nThreads);
-                msg0_v(enc, c_sel("endEncoding"));
+                dispatch3d(enc, inner, gridY, outer);
                 c_pool_pop(pool)
             },
         })
     }
 
 pub def metalSliceAxisFwd(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, outer: Int, inDim: Int, inner: Int, start: Int, len: Int): Void =
-    dispatchSliceKernel("k_slice_fwd", xGpu, outGpu, outer, inDim, inner, start, len, outer * len * inner)
+    dispatchSliceKernel("k_slice_fwd", xGpu, outGpu, outer, inDim, inner, start, len, len)
 
 pub def metalSliceAxisBwd(gyGpu: Option ForeignPtr, gxGpu: Option ForeignPtr, outer: Int, inDim: Int, inner: Int, start: Int, len: Int): Void =
-    dispatchSliceKernel("k_slice_bwd", gyGpu, gxGpu, outer, inDim, inner, start, len, outer * inDim * inner)
+    dispatchSliceKernel("k_slice_bwd", gyGpu, gxGpu, outer, inDim, inner, start, len, inDim)
 
 pub def metalSliceInsert(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, outer: Int, outDim: Int, inner: Int, off: Int, len: Int): Void =
-    dispatchSliceKernel("k_slice_insert", xGpu, outGpu, outer, outDim, inner, off, len, outer * len * inner)
+    dispatchSliceKernel("k_slice_insert", xGpu, outGpu, outer, outDim, inner, off, len, len)
 
 pub def metalMaxAxisFwd(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, outer: Int, dim: Int, inner: Int): Void = {
     let tot = outer * inner;
@@ -2287,8 +2574,7 @@ pub def metalMaxAxisFwd(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, oute
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_max_axis_fwd");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), 0, 0);
@@ -2299,8 +2585,7 @@ pub def metalMaxAxisFwd(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, oute
                     writeI32Le(sp, 8, inner);
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 12, 2)
                 });
-                dispatch1d(enc, tot);
-                msg0_v(enc, c_sel("endEncoding"));
+                dispatch2d(enc, inner, outer);
                 c_pool_pop(pool)
             },
         })
@@ -2321,8 +2606,7 @@ pub def metalMaxAxisBwd(xGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxGpu
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_max_axis_bwd");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), 0, 0);
@@ -2334,8 +2618,7 @@ pub def metalMaxAxisBwd(xGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxGpu
                     writeI32Le(sp, 8, inner);
                     msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 12, 3)
                 });
-                dispatch1d(enc, tot);
-                msg0_v(enc, c_sel("endEncoding"));
+                dispatch2d(enc, inner, outer);
                 c_pool_pop(pool)
             },
         })
@@ -2354,20 +2637,19 @@ pub def metalL2NormLastFwd(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, r
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_l2_fwd");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), 0, 0);
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), 0, 1);
-                withStack(12, (sp) -> {
+                withStack(16, (sp) -> {
                     writeI32Le(sp, 0, rows);
                     writeI32Le(sp, 4, dim);
                     writeF32Le(sp, 8, floatToF32(eps));
-                    msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 12, 2)
+                    writeI32Le(sp, 12, 0);
+                    msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 16, 2)
                 });
-                dispatchGroups1d(enc, rows, 256);
-                msg0_v(enc, c_sel("endEncoding"));
+                dispatchGroups1d(enc, rows, pickRowTgSize(dim));
                 c_pool_pop(pool)
             },
         })
@@ -2386,21 +2668,20 @@ pub def metalL2NormLastBwd(xGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gx
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_l2_bwd");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), 0, 0);
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, gyAddr), 0, 1);
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, gxAddr), 0, 2);
-                withStack(12, (sp) -> {
+                withStack(16, (sp) -> {
                     writeI32Le(sp, 0, rows);
                     writeI32Le(sp, 4, dim);
                     writeF32Le(sp, 8, floatToF32(eps));
-                    msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 12, 3)
+                    writeI32Le(sp, 12, 0);
+                    msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 16, 3)
                 });
-                dispatchGroups1d(enc, rows, 256);
-                msg0_v(enc, c_sel("endEncoding"));
+                dispatchGroups1d(enc, rows, pickRowTgSize(dim));
                 c_pool_pop(pool)
             },
         })
@@ -2421,30 +2702,37 @@ pub def metalLayerNormFwd(xGpu: Option ForeignPtr, wGpu: Option ForeignPtr, bGpu
             Some(ctx) -> {
                 let pool = c_pool_push();
                 let pso = getPipeline(ctx, "k_ln_fwd");
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let enc = ensureComputeEncoder(ctx);
                 msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), 0, 0);
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, wAddr), 0, 1);
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, bAddr), 0, 2);
                 msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), 0, 3);
-                withStack(12, (sp) -> {
+                withStack(16, (sp) -> {
                     writeI32Le(sp, 0, rows);
                     writeI32Le(sp, 4, dim);
                     writeF32Le(sp, 8, floatToF32(eps));
-                    msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 12, 4)
+                    writeI32Le(sp, 12, 0);
+                    msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 16, 4)
                 });
-                dispatchGroups1d(enc, rows, 256);
-                msg0_v(enc, c_sel("endEncoding"));
+                dispatchGroups1d(enc, rows, pickRowTgSize(dim));
                 c_pool_pop(pool)
             },
         })
     }
 
-pub def metalLayerNormBwd(xGpu: Option ForeignPtr, wGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxGpu: Option ForeignPtr, gwGpu: Option ForeignPtr, gbGpu: Option ForeignPtr, rows: Int, dim: Int, eps: Float): Void =
-    if (rows <= 0 || dim <= 0) ()
-    else {
+pub def metalLayerNormBwdEx(
+    xGpu: Option ForeignPtr, wGpu: Option ForeignPtr, gyGpu: Option ForeignPtr,
+    gxGpu: Option ForeignPtr, gwGpu: Option ForeignPtr, gbGpu: Option ForeignPtr,
+    rows: Int, dim: Int, eps: Float, needX: Bool, needW: Bool, needB: Bool
+): Void =
+    if (dim <= 0 || (!needX && !needW && !needB)) ()
+    else if (rows <= 0) {
+        if (needW) metalFill(gwGpu, floatToF32(0.0), dim) else ();
+        if (needB) metalFill(gbGpu, floatToF32(0.0), dim) else ()
+    } else {
+        let needWb = needW || needB;
         let xAddr = retainGpuBufAddr(xGpu);
         let wAddr = retainGpuBufAddr(wGpu);
         let gyAddr = retainGpuBufAddr(gyGpu);
@@ -2458,27 +2746,23 @@ pub def metalLayerNormBwd(xGpu: Option ForeignPtr, wGpu: Option ForeignPtr, gyGp
             },
             Some(ctx) -> {
                 let pool = c_pool_push();
-                let statSz = if (rows > 0) rows * 4 else 64;
-                let muRaw = msg2_i64(ctx.device, c_sel("newBufferWithLength:options:"), statSz, 0);
-                let invRaw = msg2_i64(ctx.device, c_sel("newBufferWithLength:options:"), statSz, 0);
-                vecPush(ctx.tempRelease, muRaw);
-                vecPush(ctx.tempRelease, invRaw);
-                let muBuf = Some(muRaw);
-                let invBuf = Some(invRaw);
                 let xBuf = adoptRetainedBuf(ctx, xAddr);
                 let wBuf = adoptRetainedBuf(ctx, wAddr);
                 let gyBuf = adoptRetainedBuf(ctx, gyAddr);
                 let gxBuf = adoptRetainedBuf(ctx, gxAddr);
                 let gwBuf = adoptRetainedBuf(ctx, gwAddr);
                 let gbBuf = adoptRetainedBuf(ctx, gbAddr);
-                let cb = ensureCmdBuf(ctx);
-                let enc = msg0(cb, c_sel("computeCommandEncoder"));
+                let muBuf = if (needWb) acquireScratchBuf(ctx, rows * 4) else xBuf;
+                let invBuf = if (needWb) acquireScratchBuf(ctx, rows * 4) else xBuf;
+                let enc = ensureComputeEncoder(ctx);
                 let selBuf = c_sel("setBuffer:offset:atIndex:");
                 let selBytes = c_sel("setBytes:length:atIndex:");
-                withStack(12, (sp) -> {
+                let flags = (if (needX) 1 else 0) + (if (needWb) 2 else 0);
+                withStack(16, (sp) -> {
                     writeI32Le(sp, 0, rows);
                     writeI32Le(sp, 4, dim);
                     writeF32Le(sp, 8, floatToF32(eps));
+                    writeI32Le(sp, 12, flags);
                     msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, "k_ln_bwd_x"));
                     msg3_v_pi64i64(enc, selBuf, xBuf, 0, 0);
                     msg3_v_pi64i64(enc, selBuf, wBuf, 0, 1);
@@ -2486,21 +2770,45 @@ pub def metalLayerNormBwd(xGpu: Option ForeignPtr, wGpu: Option ForeignPtr, gyGp
                     msg3_v_pi64i64(enc, selBuf, gxBuf, 0, 3);
                     msg3_v_pi64i64(enc, selBuf, muBuf, 0, 4);
                     msg3_v_pi64i64(enc, selBuf, invBuf, 0, 5);
-                    msg3_v_spi64i64(enc, selBytes, sp, 12, 6);
-                    dispatchGroups1d(enc, rows, 256);
-
-                    msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, "k_ln_bwd_wb"));
-                    msg3_v_pi64i64(enc, selBuf, xBuf, 0, 0);
-                    msg3_v_pi64i64(enc, selBuf, gyBuf, 0, 1);
-                    msg3_v_pi64i64(enc, selBuf, muBuf, 0, 2);
-                    msg3_v_pi64i64(enc, selBuf, invBuf, 0, 3);
-                    msg3_v_pi64i64(enc, selBuf, gwBuf, 0, 4);
-                    msg3_v_pi64i64(enc, selBuf, gbBuf, 0, 5);
-                    msg3_v_spi64i64(enc, selBytes, sp, 12, 6);
-                    dispatch1d(enc, dim)
+                    msg3_v_spi64i64(enc, selBytes, sp, 16, 6);
+                    dispatchGroups1d(enc, rows, pickRowTgSize(dim))
                 });
-                msg0_v(enc, c_sel("endEncoding"));
+                if (needWb) {
+                    let colTiles = (dim + 31) / 32;
+                    let rawChunks = if (rows <= 64) 1 else (rows + 127) / 128;
+                    let nChunks = if (rawChunks > 64) 64 else rawChunks;
+                    let wbFlags = (if (needW) 1 else 0) + (if (needB) 2 else 0);
+                    let partialW = if (nChunks > 1 && needW) acquireScratchBuf(ctx, nChunks * dim * 4) else gwBuf;
+                    let partialB = if (nChunks > 1 && needB) acquireScratchBuf(ctx, nChunks * dim * 4) else gbBuf;
+                    withStack(16, (sp) -> {
+                        writeI32Le(sp, 0, rows);
+                        writeI32Le(sp, 4, dim);
+                        writeI32Le(sp, 8, nChunks);
+                        writeI32Le(sp, 12, wbFlags);
+                        msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, "k_ln_bwd_wb_s1"));
+                        msg3_v_pi64i64(enc, selBuf, xBuf, 0, 0);
+                        msg3_v_pi64i64(enc, selBuf, gyBuf, 0, 1);
+                        msg3_v_pi64i64(enc, selBuf, muBuf, 0, 2);
+                        msg3_v_pi64i64(enc, selBuf, invBuf, 0, 3);
+                        msg3_v_pi64i64(enc, selBuf, partialW, 0, 4);
+                        msg3_v_pi64i64(enc, selBuf, partialB, 0, 5);
+                        msg3_v_spi64i64(enc, selBytes, sp, 16, 6);
+                        dispatchGroups2d(enc, colTiles, nChunks, 32, 8);
+                        if (nChunks > 1) {
+                            msg1_v_p(enc, c_sel("setComputePipelineState:"), getPipeline(ctx, "k_ln_bwd_wb_s2"));
+                            msg3_v_pi64i64(enc, selBuf, partialW, 0, 0);
+                            msg3_v_pi64i64(enc, selBuf, partialB, 0, 1);
+                            msg3_v_pi64i64(enc, selBuf, gwBuf, 0, 2);
+                            msg3_v_pi64i64(enc, selBuf, gbBuf, 0, 3);
+                            msg3_v_spi64i64(enc, selBytes, sp, 16, 4);
+                            dispatch1d(enc, dim)
+                        } else ()
+                    })
+                } else ();
                 c_pool_pop(pool)
             },
         })
     }
+
+pub def metalLayerNormBwd(xGpu: Option ForeignPtr, wGpu: Option ForeignPtr, gyGpu: Option ForeignPtr, gxGpu: Option ForeignPtr, gwGpu: Option ForeignPtr, gbGpu: Option ForeignPtr, rows: Int, dim: Int, eps: Float): Void =
+    metalLayerNormBwdEx(xGpu, wGpu, gyGpu, gxGpu, gwGpu, gbGpu, rows, dim, eps, true, true, true)

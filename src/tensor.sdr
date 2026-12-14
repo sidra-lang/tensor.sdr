@@ -15,8 +15,9 @@ use tensor.cpu.{
     cpuF32ToBf16, cpuBf16ToF32, cpuQuantizeFp8E4M3, cpuDequantizeFp8E4M3
 }
 use tensor.metal.{
-    metalAvailable, metalAllocShared, metalSync, metalCopy, metalScaleOrAxpy, metalBinopSame,
-    metalUnaryFwd, metalAddScalar, metalPowScalarFwd, metalClampFwd, metalLeakyReluFwd
+    metalAvailable, metalAllocShared, metalSync, metalCopy, metalFill, metalScaleOrAxpy, metalBinopSame,
+    metalUnaryFwd, metalAddScalar, metalPowScalarFwd, metalClampFwd, metalLeakyReluFwd,
+    metalBufPoolStatsRaw, clearMetalBufPool
 }
 use tensor.cuda.{
     cudaAllocBuf, cudaAllocBf16, cudaAllocFp8, cudaZero, cudaSync, cudaH2d, cudaD2h, cudaD2d,
@@ -523,6 +524,24 @@ pub def bufPoolStats(): BufPoolStats =
 /// buffer pool back to the system allocator (does not affect other threads).
 pub def clearBufPool(): Void = c_pool_clear()
 
+/// Inspect allocation, reuse, and capacity statistics for the GPU-sync-safe
+/// Apple Metal unified-memory buffer pool.
+pub def metalBufPoolStats(): BufPoolStats = {
+    let (h, m, r, e, cb, ck) = metalBufPoolStatsRaw();
+    BufPoolStats {
+        hits: h,
+        misses: m,
+        returns: r,
+        evictions: e,
+        cachedBytes: cb,
+        cachedBlocks: ck,
+    }
+}
+
+/// Free all cached unified-memory `MTLBuffer` blocks currently held in the
+/// Metal buffer pool (does not affect live or in-flight GPU tensors).
+pub def clearMetalPool(): Void = clearMetalBufPool()
+
 pub def zeroForeignBuf(fp: ForeignPtr, nbytes: Int): Void =
     if (nbytes > 0) c_zero_bytes(fp, nbytes) else ()
 
@@ -594,7 +613,9 @@ pub def zerosOn(sh: List Int, dev: Device): Tensor = {
     let t = allocTensorOn(sh, dev);
     match dev {
         Cuda(id) -> cudaZero(id, t.buf, t.numel * 4),
-        Metal(_) -> if (isMetal(t.device)) () else zeroForeignBuf(t.buf, t.numel * 4),
+        Metal(_) ->
+            if (isMetal(t.device) && t.numel >= 4096) metalFill(t.gpuBuf, floatToF32(0.0), t.numel)
+            else zeroForeignBuf(t.buf, t.numel * 4),
         _ -> zeroForeignBuf(t.buf, t.numel * 4),
     };
     t
@@ -605,6 +626,9 @@ pub def fullOn(sh: List Int, val: Float, dev: Device): Tensor = {
     let t = allocTensorOn(sh, dev);
     match dev {
         Cuda(id) -> cudaFill(id, t.buf, t.numel, floatToF32(val)),
+        Metal(_) ->
+            if (isMetal(t.device) && t.numel >= 4096) metalFill(t.gpuBuf, floatToF32(val), t.numel)
+            else cpuFill(t.buf, t.numel, floatToF32(val)),
         _ -> cpuFill(t.buf, t.numel, floatToF32(val)),
     };
     t

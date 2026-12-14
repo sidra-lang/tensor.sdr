@@ -1054,6 +1054,30 @@ pub def cpuSliceAxisFwd(x: ForeignPtr, out: ForeignPtr, outer: Int, inDim: Int, 
         })
     )
 
+pub def cpuSliceInsert(x: ForeignPtr, out: ForeignPtr, outer: Int, outDim: Int, inner: Int, off: Int, len: Int): Void =
+    withForeignPtr(x, (px) ->
+        withForeignPtr(out, (po) -> {
+            let o = cell 0;
+            while (@o < outer) {
+                let oi = @o;
+                let l = cell 0;
+                while (@l < len) {
+                    let li = @l;
+                    let srcBase = (oi * len + li) * inner;
+                    let dstBase = (oi * outDim + off + li) * inner;
+                    let k = cell 0;
+                    while (@k < inner) {
+                        let ki = @k;
+                        scopedPtrWriteF32Le(po, (dstBase + ki) * 4, scopedPtrReadF32Le(px, (srcBase + ki) * 4));
+                        k <- ki + 1
+                    };
+                    l <- li + 1
+                };
+                o <- oi + 1
+            }
+        })
+    )
+
 pub def cpuSliceAxisBwd(gy: ForeignPtr, gx: ForeignPtr, outer: Int, inDim: Int, inner: Int, start: Int, len: Int): Void = {
     cpuFill(gx, outer * inDim * inner, floatToF32(0.0));
     withForeignPtr(gy, (pgy) ->
@@ -1297,63 +1321,77 @@ pub def cpuRmsNormFwd(x: ForeignPtr, w: ForeignPtr, out: ForeignPtr, rows: Int, 
         )
     )
 
-pub def cpuRmsNormBwd(x: ForeignPtr, w: ForeignPtr, gy: ForeignPtr, gx: ForeignPtr, gw: ForeignPtr, rows: Int, dim: Int, eps: Float): Void = {
-    cpuFill(gw, dim, floatToF32(0.0));
-    withForeignPtr(x, (px) ->
-        withForeignPtr(w, (pw) ->
-            withForeignPtr(gy, (pgy) ->
-                withForeignPtr(gx, (pgx) ->
-                    withForeignPtr(gw, (pgw) -> {
-                        let dimF = intToF32(dim);
-                        let eps32 = floatToF32(eps);
-                        let zero = floatToF32(0.0);
-                        let one = floatToF32(1.0);
-                        let r = cellNew(0);
-                        let ss = cellNew(zero);
-                        let dot = cellNew(zero);
-                        let c = cellNew(0);
-                        while (cellGet(r) < rows) {
-                            let base = cellGet(r) * dim;
-                            cellSet(ss, zero);
-                            cellSet(c, 0);
-                            while (cellGet(c) < dim) {
-                                let v = scopedPtrReadF32Le(px, (base + cellGet(c)) * 4);
-                                cellSet(ss, mathFmaF32(v, v, cellGet(ss)));
-                                cellSet(c, cellGet(c) + 1)
-                            };
-                            let invRms = one / mathSqrtF32(cellGet(ss) / dimF + eps32);
-                            cellSet(dot, zero);
-                            cellSet(c, 0);
-                            while (cellGet(c) < dim) {
-                                let ci = cellGet(c);
-                                let off = (base + ci) * 4;
-                                let xv = scopedPtrReadF32Le(px, off);
-                                let wv = scopedPtrReadF32Le(pw, ci * 4);
-                                let gv = scopedPtrReadF32Le(pgy, off);
-                                let gxv = gv * xv;
-                                scopedPtrWriteF32Le(pgw, ci * 4, mathFmaF32(gxv, invRms, scopedPtrReadF32Le(pgw, ci * 4)));
-                                cellSet(dot, mathFmaF32(gxv, wv, cellGet(dot)));
-                                cellSet(c, ci + 1)
-                            };
-                            let coeff = cellGet(dot) * (invRms * invRms * invRms) / dimF;
-                            cellSet(c, 0);
-                            while (cellGet(c) < dim) {
-                                let ci = cellGet(c);
-                                let off = (base + ci) * 4;
-                                let xv = scopedPtrReadF32Le(px, off);
-                                let wv = scopedPtrReadF32Le(pw, ci * 4);
-                                let gv = scopedPtrReadF32Le(pgy, off);
-                                scopedPtrWriteF32Le(pgx, off, gv * wv * invRms - xv * coeff);
-                                cellSet(c, ci + 1)
-                            };
-                            cellSet(r, cellGet(r) + 1)
-                        }
-                    })
+pub def cpuRmsNormBwdEx(
+    x: ForeignPtr, w: ForeignPtr, gy: ForeignPtr, gx: ForeignPtr, gw: ForeignPtr,
+    rows: Int, dim: Int, eps: Float, needX: Bool, needW: Bool
+): Void =
+    if (!needX && !needW) ()
+    else {
+        if (needW) cpuFill(gw, dim, floatToF32(0.0)) else ();
+        withForeignPtr(x, (px) ->
+            withForeignPtr(w, (pw) ->
+                withForeignPtr(gy, (pgy) ->
+                    withForeignPtr(gx, (pgx) ->
+                        withForeignPtr(gw, (pgw) -> {
+                            let dimF = intToF32(dim);
+                            let eps32 = floatToF32(eps);
+                            let zero = floatToF32(0.0);
+                            let one = floatToF32(1.0);
+                            let r = cell 0;
+                            let ss = cell zero;
+                            let dot = cell zero;
+                            let c = cell 0;
+                            while (@r < rows) {
+                                let base = @r * dim;
+                                ss <- zero;
+                                c <- 0;
+                                while (@c < dim) {
+                                    let v = scopedPtrReadF32Le(px, (base + @c) * 4);
+                                    ss <- mathFmaF32(v, v, @ss);
+                                    c <- @c + 1
+                                };
+                                let invRms = one / mathSqrtF32(@ss / dimF + eps32);
+                                dot <- zero;
+                                c <- 0;
+                                while (@c < dim) {
+                                    let ci = @c;
+                                    let off = (base + ci) * 4;
+                                    let xv = scopedPtrReadF32Le(px, off);
+                                    let gv = scopedPtrReadF32Le(pgy, off);
+                                    let gxv = gv * xv;
+                                    if (needW) {
+                                        scopedPtrWriteF32Le(pgw, ci * 4, mathFmaF32(gxv, invRms, scopedPtrReadF32Le(pgw, ci * 4)))
+                                    } else ();
+                                    if (needX) {
+                                        let wv = scopedPtrReadF32Le(pw, ci * 4);
+                                        dot <- mathFmaF32(gxv, wv, @dot)
+                                    } else ();
+                                    c <- ci + 1
+                                };
+                                if (needX) {
+                                    let coeff = @dot * (invRms * invRms * invRms) / dimF;
+                                    c <- 0;
+                                    while (@c < dim) {
+                                        let ci = @c;
+                                        let off = (base + ci) * 4;
+                                        let xv = scopedPtrReadF32Le(px, off);
+                                        let wv = scopedPtrReadF32Le(pw, ci * 4);
+                                        let gv = scopedPtrReadF32Le(pgy, off);
+                                        scopedPtrWriteF32Le(pgx, off, gv * wv * invRms - xv * coeff);
+                                        c <- ci + 1
+                                    }
+                                } else ();
+                                r <- @r + 1
+                            }
+                        })
+                    )
                 )
             )
         )
-    )
-}
+    }
+
+pub def cpuRmsNormBwd(x: ForeignPtr, w: ForeignPtr, gy: ForeignPtr, gx: ForeignPtr, gw: ForeignPtr, rows: Int, dim: Int, eps: Float): Void =
+    cpuRmsNormBwdEx(x, w, gy, gx, gw, rows, dim, eps, true, true)
 
 pub def cpuLayerNormFwd(x: ForeignPtr, w: ForeignPtr, b: ForeignPtr, out: ForeignPtr, rows: Int, dim: Int, eps: Float): Void =
     withForeignPtr(x, (px) ->
@@ -1399,77 +1437,89 @@ pub def cpuLayerNormFwd(x: ForeignPtr, w: ForeignPtr, b: ForeignPtr, out: Foreig
         )
     )
 
-pub def cpuLayerNormBwd(x: ForeignPtr, w: ForeignPtr, gy: ForeignPtr, gx: ForeignPtr, gw: ForeignPtr, gb: ForeignPtr, rows: Int, dim: Int, eps: Float): Void = {
-    cpuFill(gw, dim, floatToF32(0.0));
-    cpuFill(gb, dim, floatToF32(0.0));
-    withForeignPtr(x, (px) ->
-        withForeignPtr(w, (pw) ->
-            withForeignPtr(gy, (pgy) ->
-                withForeignPtr(gx, (pgx) ->
-                    withForeignPtr(gw, (pgw) ->
-                        withForeignPtr(gb, (pgb) -> {
-                            let dimF = intToFloat(dim);
-                            let invD = floatToF32(1.0 / dimF);
-                            let one = floatToF32(1.0);
-                            let r = cellNew(0);
-                            let mean = cellNew(0.0);
-                            let varAcc = cellNew(0.0);
-                            let s1 = cellNew(0.0);
-                            let s2 = cellNew(0.0);
-                            let c = cellNew(0);
-                            while (cellGet(r) < rows) {
-                                let base = cellGet(r) * dim;
-                                cellSet(mean, 0.0);
-                                cellSet(c, 0);
-                                while (cellGet(c) < dim) {
-                                    cellSet(mean, cellGet(mean) + f32ToFloat(scopedPtrReadF32Le(px, (base + cellGet(c)) * 4)));
-                                    cellSet(c, cellGet(c) + 1)
-                                };
-                                let mu = cellGet(mean) / dimF;
-                                cellSet(varAcc, 0.0);
-                                cellSet(c, 0);
-                                while (cellGet(c) < dim) {
-                                    let d = f32ToFloat(scopedPtrReadF32Le(px, (base + cellGet(c)) * 4)) - mu;
-                                    cellSet(varAcc, cellGet(varAcc) + d * d);
-                                    cellSet(c, cellGet(c) + 1)
-                                };
-                                let invStd = one / mathSqrtF32(floatToF32(cellGet(varAcc) / dimF + eps));
-                                let mu32 = floatToF32(mu);
-                                cellSet(s1, 0.0);
-                                cellSet(s2, 0.0);
-                                cellSet(c, 0);
-                                while (cellGet(c) < dim) {
-                                    let ci = cellGet(c);
-                                    let off = (base + ci) * 4;
-                                    let xh = (scopedPtrReadF32Le(px, off) - mu32) * invStd;
-                                    let gv = scopedPtrReadF32Le(pgy, off);
-                                    scopedPtrWriteF32Le(pgw, ci * 4, scopedPtrReadF32Le(pgw, ci * 4) + gv * xh);
-                                    scopedPtrWriteF32Le(pgb, ci * 4, scopedPtrReadF32Le(pgb, ci * 4) + gv);
-                                    let dxh = gv * scopedPtrReadF32Le(pw, ci * 4);
-                                    cellSet(s1, cellGet(s1) + f32ToFloat(dxh));
-                                    cellSet(s2, cellGet(s2) + f32ToFloat(dxh * xh));
-                                    cellSet(c, ci + 1)
-                                };
-                                let s1f = floatToF32(cellGet(s1));
-                                let s2f = floatToF32(cellGet(s2));
-                                cellSet(c, 0);
-                                while (cellGet(c) < dim) {
-                                    let ci = cellGet(c);
-                                    let off = (base + ci) * 4;
-                                    let xh = (scopedPtrReadF32Le(px, off) - mu32) * invStd;
-                                    let dxh = scopedPtrReadF32Le(pgy, off) * scopedPtrReadF32Le(pw, ci * 4);
-                                    scopedPtrWriteF32Le(pgx, off, invStd * (dxh - invD * (s1f + xh * s2f)));
-                                    cellSet(c, ci + 1)
-                                };
-                                cellSet(r, cellGet(r) + 1)
-                            }
-                        })
+pub def cpuLayerNormBwdEx(
+    x: ForeignPtr, w: ForeignPtr, gy: ForeignPtr, gx: ForeignPtr, gw: ForeignPtr, gb: ForeignPtr,
+    rows: Int, dim: Int, eps: Float, needX: Bool, needW: Bool, needB: Bool
+): Void =
+    if (!needX && !needW && !needB) ()
+    else {
+        if (needW) cpuFill(gw, dim, floatToF32(0.0)) else ();
+        if (needB) cpuFill(gb, dim, floatToF32(0.0)) else ();
+        withForeignPtr(x, (px) ->
+            withForeignPtr(w, (pw) ->
+                withForeignPtr(gy, (pgy) ->
+                    withForeignPtr(gx, (pgx) ->
+                        withForeignPtr(gw, (pgw) ->
+                            withForeignPtr(gb, (pgb) -> {
+                                let dimF = intToFloat(dim);
+                                let invD = floatToF32(1.0 / dimF);
+                                let one = floatToF32(1.0);
+                                let r = cell 0;
+                                let mean = cell 0.0;
+                                let varAcc = cell 0.0;
+                                let s1 = cell 0.0;
+                                let s2 = cell 0.0;
+                                let c = cell 0;
+                                while (@r < rows) {
+                                    let base = @r * dim;
+                                    mean <- 0.0;
+                                    c <- 0;
+                                    while (@c < dim) {
+                                        mean <- @mean + f32ToFloat(scopedPtrReadF32Le(px, (base + @c) * 4));
+                                        c <- @c + 1
+                                    };
+                                    let mu = @mean / dimF;
+                                    varAcc <- 0.0;
+                                    c <- 0;
+                                    while (@c < dim) {
+                                        let d = f32ToFloat(scopedPtrReadF32Le(px, (base + @c) * 4)) - mu;
+                                        varAcc <- @varAcc + d * d;
+                                        c <- @c + 1
+                                    };
+                                    let invStd = one / mathSqrtF32(floatToF32(@varAcc / dimF + eps));
+                                    let mu32 = floatToF32(mu);
+                                    s1 <- 0.0;
+                                    s2 <- 0.0;
+                                    c <- 0;
+                                    while (@c < dim) {
+                                        let ci = @c;
+                                        let off = (base + ci) * 4;
+                                        let gv = scopedPtrReadF32Le(pgy, off);
+                                        let xh = (scopedPtrReadF32Le(px, off) - mu32) * invStd;
+                                        if (needW) scopedPtrWriteF32Le(pgw, ci * 4, scopedPtrReadF32Le(pgw, ci * 4) + gv * xh) else ();
+                                        if (needB) scopedPtrWriteF32Le(pgb, ci * 4, scopedPtrReadF32Le(pgb, ci * 4) + gv) else ();
+                                        if (needX) {
+                                            let dxh = gv * scopedPtrReadF32Le(pw, ci * 4);
+                                            s1 <- @s1 + f32ToFloat(dxh);
+                                            s2 <- @s2 + f32ToFloat(dxh * xh)
+                                        } else ();
+                                        c <- ci + 1
+                                    };
+                                    if (needX) {
+                                        let s1f = floatToF32(@s1);
+                                        let s2f = floatToF32(@s2);
+                                        c <- 0;
+                                        while (@c < dim) {
+                                            let ci = @c;
+                                            let off = (base + ci) * 4;
+                                            let xh = (scopedPtrReadF32Le(px, off) - mu32) * invStd;
+                                            let dxh = scopedPtrReadF32Le(pgy, off) * scopedPtrReadF32Le(pw, ci * 4);
+                                            scopedPtrWriteF32Le(pgx, off, invStd * (dxh - invD * (s1f + xh * s2f)));
+                                            c <- ci + 1
+                                        }
+                                    } else ();
+                                    r <- @r + 1
+                                }
+                            })
+                        )
                     )
                 )
             )
         )
-    )
-}
+    }
+
+pub def cpuLayerNormBwd(x: ForeignPtr, w: ForeignPtr, gy: ForeignPtr, gx: ForeignPtr, gw: ForeignPtr, gb: ForeignPtr, rows: Int, dim: Int, eps: Float): Void =
+    cpuLayerNormBwdEx(x, w, gy, gx, gw, gb, rows, dim, eps, true, true, true)
 
 pub def cpuL2NormLastFwd(x: ForeignPtr, out: ForeignPtr, rows: Int, dim: Int, eps: Float): Void =
     withForeignPtr(x, (px) ->
