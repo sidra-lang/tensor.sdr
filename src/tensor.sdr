@@ -37,8 +37,9 @@ use tensor.cuda.{
 pub opaque data TapeRef {
     tapeId: Int,
     pin: GCHandle Tape,
-    threadGuard: Cell Int,
 }
+
+instance !Send TapeRef
 
 pub data Tensor {
     buf: ForeignPtr,
@@ -1031,7 +1032,7 @@ pub def beginTape(): Tape = {
     };
     let gh = sys.gc.pin(tp);
     cellSet(tp.pin, Some(gh));
-    cellSet(tp.ref, Some(TapeRef { tapeId: tid, pin: gh, threadGuard: cellNew(0) }));
+    cellSet(tp.ref, Some(TapeRef { tapeId: tid, pin: gh }));
     tp
 }
 
