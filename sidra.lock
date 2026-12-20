@@ -5,12 +5,12 @@ version = 2
 name = "json"
 url = "github.com/sidra-lang/json.sdr"
 version = "0.2.0"
-rev = "05fd641d61149b0d49b1e421ab49148fe4c2b97d"
-sha256 = "ac1b09be2a4643c29dd57dd40eb613ad6d0a37e5b7ba179c555962695b47d8ba"
+rev = "3dd42e5e2d69faad46ec4a8ed7feceae05612497"
+sha256 = "f7085bb098cd42a6817b476833f7049d266ae1e8bb069963b302f0d1b625cd42"
 
 [[pkg]]
 name = "parsec"
 url = "github.com/sidra-lang/parsec.sdr"
-version = "0.4.0"
-rev = "f0cd082605955ef660b3eafc8d2dca3bde9da430"
-sha256 = "1bea33ab3ecd89f8fe2b656ddc46b4e7a398676f8aea0b1b4408dc1a329e6d7f"
+version = "0.4.1"
+rev = "196a8e477103a4f55a1494cec99e2313319ffa75"
+sha256 = "11670b503eaac1541346221cf7fb1a5eb19213d0efc6cf89fec6cb7791446bcb"

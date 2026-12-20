@@ -163,7 +163,7 @@ instance StateDict String {
     def loadState(_, x, _, _) = x
 }
 
-pub def stateDictList(model): forall m. (StateDict m) => m -> List (String, Tensor) = {
+pub def (StateDict m) => stateDictList(model: m): List (String, Tensor) = {
     let out = vecNew();
     collectState("", model, out);
     vecToList(out)
@@ -173,7 +173,7 @@ pub def stateDictList(model): forall m. (StateDict m) => m -> List (String, Tens
 // Pure-Sidra Safetensors Writer & Reader
 // ============================================================================
 
-pub def saveSafetensors(path, model): forall m. (StateDict m) => (String, m) -> Result Int String = {
+pub def (StateDict m) => saveSafetensors(path: String, model: m): Result Int String = {
     let entries = stateDictList(model);
     let headerFields = cellNew([("__metadata__", object([("format", strVal("pt")), ("framework", strVal("tensor.sdr"))]))]);
     let hostTensors = vecNew();
@@ -316,7 +316,7 @@ def advancePtr64(p: Ptr, off: Int64): Ptr = {
     else cellGet(cur)
 }
 
-pub def loadSafetensors(path, template): forall m. (StateDict m) => (String, m) -> Result m String = {
+pub def (StateDict m) => loadSafetensors(path: String, template: m): Result m String = {
     let res = withMmap(path, (mm: Mmap) -> {
         let mmLen = mmapLen(mm);
         if (mmLen < intToI64(8)) {

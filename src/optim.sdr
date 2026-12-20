@@ -16,7 +16,7 @@ use tensor.ad.{Params, mapParams, zipParams, collectParams, gradNorm}
 // Gradient Clipping
 // ============================================================================
 
-pub def clipGradNorm(grads, maxNorm): forall m. (Params m) => (m, Float) -> m = {
+pub def (Params m) => clipGradNorm(grads: m, maxNorm: Float): m = {
     let gVec = vecNew();
     collectParams(grads, gVec);
     let n = vecLen(gVec);
@@ -77,7 +77,7 @@ pub verified def cosineLr(step: Int, warmupSteps: Int, totalSteps: Int, maxLr: F
         minLr + 0.5 * (maxLr - minLr) * (1.0 + cs)
     }
 
-pub def sgdStep(lr, weightDecay, model, grads): forall m. (Params m) => (Float, Float, m, m) -> m =
+pub def (Params m) => sgdStep(lr: Float, weightDecay: Float, model: m, grads: m): m =
     zipParams((p, g) -> {
         let decayed = scale(detach(p), 1.0 - lr * weightDecay);
         add(decayed, scale(detach(g), -lr))
@@ -104,14 +104,14 @@ pub data AdamWState m {
     m2: m,
 }
 
-pub def adamwInit(model): forall m. (Params m) => m -> AdamWState m =
+pub def (Params m) => adamwInit(model: m): AdamWState m =
     AdamWState {
         step: 0,
         m1: mapParams((t) -> zerosLike(t), model),
         m2: mapParams((t) -> zerosLike(t), model),
     }
 
-def rebuildFromVec(template, vec): forall m. (Params m) => (m, Vec Tensor) -> m = {
+def (Params m) => rebuildFromVec(template: m, vec: Vec Tensor): m = {
     let idx = cellNew(0);
     mapParams((orig: Tensor) -> {
         let i = cellGet(idx);
@@ -124,7 +124,7 @@ def rebuildFromVec(template, vec): forall m. (Params m) => (m, Vec Tensor) -> m 
 }
 
 // Fused single-pass AdamW across all model parameters (zero intermediate tensors!)
-pub def adamwStep(cfg, st, model, grads): forall m. (Params m) => (AdamWConfig, AdamWState m, m, m) -> (m, AdamWState m) =
+pub def (Params m) => adamwStep(cfg: AdamWConfig, st: AdamWState m, model: m, grads: m): (m, AdamWState m) =
     match (cfg, st) {
         (AdamWConfig { lr: lr, beta1: beta1, beta2: beta2, eps: eps, weightDecay: wd },
          AdamWState { step: curStep, m1: stM1, m2: stM2 }) -> {
@@ -262,7 +262,7 @@ pub data MuonState m {
     v2: m,
 }
 
-pub def muonInit(model): forall m. (Params m) => m -> MuonState m =
+pub def (Params m) => muonInit(model: m): MuonState m =
     MuonState {
         step: 0,
         buf: mapParams((t) -> zerosLike(t), model),
@@ -294,7 +294,7 @@ pub def newtonSchulz5(g: Tensor, steps: Int): Tensor = {
     if (tall) transpose2d(res) else res
 }
 
-pub def muonStep(cfg, st, model, grads): forall m. (Params m) => (MuonConfig, MuonState m, m, m) -> (m, MuonState m) =
+pub def (Params m) => muonStep(cfg: MuonConfig, st: MuonState m, model: m, grads: m): (m, MuonState m) =
     match (cfg, st) {
         (MuonConfig { lr: lr, momentum: momentum, weightDecay: wd, nsSteps: nsSteps, auxLr: auxLr },
          MuonState { step: curStep, buf: stBuf, v2: stV2 }) -> {

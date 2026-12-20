@@ -73,9 +73,9 @@ def writeRawSafetensors(path: String, headerJson: String, payloadBytes: Int): Vo
         },
     }
 
-data SingleWTensor : StateDict {
+data SingleWTensor {
     w: Tensor,
-}
+} : StateDict
 
 def isOkResult(r: Result a b): Bool = match r {
     Ok(_) -> true,
@@ -103,11 +103,11 @@ def countEntries(xs: List (String, Tensor)): Int = match xs {
 }
 
 // 1. Broadcasting arithmetic + backward grad check
-data BcastNet : Params {
+data BcastNet {
     scaleRow: Tensor, // [3]
     scaleCol: Tensor, // [2, 1]
     bias: Tensor,     // [3]
-}
+} : Params
 
 def testBroadcasting(): Result Void String = {
     let x = fromList([2, 3], [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
@@ -183,11 +183,11 @@ def testBroadcasting(): Result Void String = {
 }
 
 // 2. Universal ops: axis slice/chunk/cat/pad, LayerNorm, L2Norm, LogSumExp, CrossEntropyIgnore
-data OpsNet : Params {
+data OpsNet {
     x: Tensor,
     w: Tensor,
     b: Tensor,
-}
+} : Params
 
 def testUniversalOps(): Result Void String = {
     let x = fromList([2, 4], [0.5, -0.3, 0.8, 0.2, -0.4, 0.6, -0.1, 0.9]);
@@ -226,10 +226,10 @@ def testUniversalOps(): Result Void String = {
 }
 
 // 3. Finite-difference gradient check on Linear + RMSNorm + SiLU + CrossEntropy
-data TinyNet : Params {
+data TinyNet {
     w: Tensor,
     gamma: Tensor,
-}
+} : Params
 
 def testGradCheck(): Result Void String = {
     let x = fromList([2, 4], [0.5, -0.3, 0.8, 0.2, -0.4, 0.6, -0.1, 0.9]);
@@ -1281,11 +1281,11 @@ def maxAbsDiff(a: Tensor, b: Tensor): Float = {
     @mx
 }
 
-data DualModel : Params {
+data DualModel {
     qW: Tensor,
     kW: Tensor,
     bias: Tensor,
-}
+} : Params
 
 def evalDualLoss(m: DualModel, qConst: Tensor, kConst: Tensor): Tensor = {
     let qProj = add(matmulNT(qConst, m.qW), m.bias);
@@ -1298,7 +1298,7 @@ def evalDualLoss(m: DualModel, qConst: Tensor, kConst: Tensor): Tensor = {
     add(sumAll(lse), scale(sumAll(sumAxis(comb, 1, false)), 0.1))
 }
 
-data FullTrackedModel : Params {
+data FullTrackedModel {
     cX: Tensor,
     cW: Tensor,
     cBias: Tensor,
@@ -1310,7 +1310,7 @@ data FullTrackedModel : Params {
     pC: Tensor,
     pB3: Tensor,
     pH: Tensor,
-}
+} : Params
 
 // 12. Constant-input AD skip-grad equivalence & mutation safety tests
 def testConstInputSkipGrad(): Result Void String = {
