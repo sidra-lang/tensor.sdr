@@ -5,11 +5,11 @@ use std.generic
 use std.option.{Option, Some, None}
 use tensor.cpu.{cpuFill, cpuScale}
 
-pub data Device : Eq {
+pub data Device {
     Cpu,
     Cuda(Int),
     Metal(Int),
-}
+} : Eq
 
 pub verified def devKind(d: Device): Int
     ensures r -> r >= 0 && r <= 2

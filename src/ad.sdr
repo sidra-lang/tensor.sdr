@@ -146,7 +146,7 @@ instance Params String {
 // Functional `valueAndGrad` & `grad`
 // ============================================================================
 
-pub def tryValueAndGrad(model, lossFn): forall m. (Params m) => (m, m -> Tensor) -> Result (Float, m) String = {
+pub def (Params m) => tryValueAndGrad(model: m, lossFn: m -> Tensor): Result (Float, m) String = {
     let tp = beginTape();
     let tracked = mapParams((t) -> stampLeaf(tp, t), model);
     let loss: Tensor = lossFn(tracked);
@@ -171,7 +171,7 @@ pub def tryValueAndGrad(model, lossFn): forall m. (Params m) => (m, m -> Tensor)
     }
 }
 
-pub def valueAndGrad(model, lossFn): forall m. (Params m) => (m, m -> Tensor) -> (Float, m) =
+pub def (Params m) => valueAndGrad(model: m, lossFn: m -> Tensor): (Float, m) =
     match tryValueAndGrad(model, lossFn) {
         Ok(res) -> res,
         Err(msg) -> {
@@ -181,12 +181,12 @@ pub def valueAndGrad(model, lossFn): forall m. (Params m) => (m, m -> Tensor) ->
         },
     }
 
-pub def grad(model, lossFn): forall m. (Params m) => (m, m -> Tensor) -> m = {
+pub def (Params m) => grad(model: m, lossFn: m -> Tensor): m = {
     let (_, g) = valueAndGrad(model, lossFn);
     g
 }
 
-pub def paramCount(model): forall m. (Params m) => m -> Int = {
+pub def (Params m) => paramCount(model: m): Int = {
     let v = vecNew();
     collectParams(model, v);
     let total = cellNew(0);
@@ -201,7 +201,7 @@ pub def paramCount(model): forall m. (Params m) => m -> Int = {
     cellGet(total)
 }
 
-pub def gradNorm(grads): forall m. (Params m) => m -> Float = {
+pub def (Params m) => gradNorm(grads: m): Float = {
     let v = vecNew();
     collectParams(grads, v);
     let ss = cellNew(0.0);
