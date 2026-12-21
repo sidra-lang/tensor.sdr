@@ -9,7 +9,7 @@ use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.list.{listLen}
 use std.str.{strContains}
-use std.task.{spawn, waitAll}
+use std.conc.{spawn, waitAll}
 use sys.fs.removeFile
 use sys.gc.trim
 use sys.io.eprintLn
@@ -904,7 +904,7 @@ def testParallelAutodiff(): Result Void String = {
     let ref2 = runOneParallelTrainJob(303, xArr, yArr);
     let ref3 = runOneParallelTrainJob(404, xArr, yArr);
 
-    // Concurrent `std.task.spawn` runs across worker threads (verifies zero global AD/JIT/Metal taint)
+    // Concurrent `std.conc.spawn` runs across worker threads (verifies zero global AD/JIT/Metal taint)
     let t0 = spawn(() -> runOneParallelTrainJob(101, xArr, yArr));
     let t1 = spawn(() -> runOneParallelTrainJob(202, xArr, yArr));
     let t2 = spawn(() -> runOneParallelTrainJob(303, xArr, yArr));

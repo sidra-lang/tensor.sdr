@@ -12,7 +12,7 @@ use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet}
 use std.buf.{StringBuf, bufNew, bufPushStr, bufToString}
 use std.str.intToStr
-use std.sync.{AtomicInt, atomicNew, atomicLoad, atomicAdd}
+use std.conc.{AtomicInt, atomicNew, atomicLoad, atomicAdd}
 use tensor.backend.devId
 use tensor.tensor.{
     Tensor, Tape, TapeNode, IrOp, IrInput, IrBin, IrUnary, IrScale, IrAddScalar, IrPowScalar, IrClamp, IrLeakyRelu,
