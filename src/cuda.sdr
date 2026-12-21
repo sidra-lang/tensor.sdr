@@ -8,9 +8,9 @@
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecLen, vecGet}
 use std.map.{Map, mapNew, mapGet, mapInsert, mapClear}
-use std.sync.{MVar, mvarNew, mvarTake, mvarPut}
-use std.actor.{Actor, actorSpawn, actorAsk}
+use std.conc.{MVar, mvarNew, mvarTake, mvarPut, Actor, actorSpawn, actorAsk}
 use sys.ffi.ptrFromInt
+use sys.proc
 
 extern noalloc "sdr_cu_device_count" def c_raw_cu_device_count(): Int32
 extern noalloc "sdr_cu_set_bf16" def c_raw_cu_set_bf16(enabled: Int32): Void

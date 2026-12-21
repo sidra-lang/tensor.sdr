@@ -12,8 +12,7 @@
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecPush, vecClear, vecLen, vecGet}
 use std.map.{Map, mapNew, mapGet, mapInsert, mapClear}
-use std.sync.{MVar, mvarNew, mvarTake, mvarPut}
-use std.actor.{Actor, actorSpawn, actorAsk}
+use std.conc.{MVar, mvarNew, mvarTake, mvarPut, Actor, actorSpawn, actorAsk}
 use sys.ffi.{dlSymDefault, ptrFromInt, withStack, writeI32Le, writeF32Le, readI64Le, offset, foreignNew}
 use std.list.listLen
 
