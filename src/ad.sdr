@@ -5,6 +5,7 @@ use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.list.{listMap, listRev}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet}
+use sys.proc
 use tensor.tensor.{
     Tensor, beginTape, endTape, stampLeaf, runBackward,
     zerosLike, item, takeAdError

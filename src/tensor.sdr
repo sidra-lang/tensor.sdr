@@ -6,6 +6,7 @@ use std.list.{listLen, listNth, listRev}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet, vecSet}
 use std.conc.{AtomicInt, atomicNew, atomicAdd}
 use sys.gc.tryDeref
+use sys.proc
 use sys.ffi.{foreignAlloc, foreignNew, withStack, readI64Le}
 use tensor.backend.{Device, Cpu, Cuda, Metal, devKind, devId, cudaAvailable, autoDevice}
 use tensor.cpu.{

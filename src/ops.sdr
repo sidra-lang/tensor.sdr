@@ -5,6 +5,7 @@ use std.option.{Option, Some, None}
 use std.list.{listLen, listRev}
 use std.vec.{vecNew, vecPush, vecGet}
 use std.str.intToStr
+use sys.proc
 use tensor.backend.{Device, Cpu, devId, sgemmCpu, bgemmCpu}
 use tensor.cpu.{
     cpuFill, cpuCopyAt, cpuBinopSame, cpuScale, cpuAddScalar, cpuPowScalarFwd, cpuPowScalarBwd,
