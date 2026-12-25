@@ -5,6 +5,7 @@
 // 4. Mini Llama-style CausalLM training with AdamW & Muon
 // 5. Pure-Sidra Safetensors + HuggingFace `config.json` roundtrip & key parity
 
+use sys.ffi
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.list.{listLen}
@@ -50,7 +51,7 @@ use tensor.safetensors.{
 extern "fopen" def t_fopen(path: String, mode: String): Option Ptr
 extern "fclose" def t_raw_fclose(fp: Ptr): Int32
 def t_fclose(fp: Ptr): Int = i32ToInt(t_raw_fclose(fp))
-extern "fwrite" def t_fwrite_buf(buf: ScopedPtr, sz: Int64, n: Int64, fp: Ptr): Int64
+extern "fwrite" def t_fwrite_buf(buf: local Ptr, sz: Int64, n: Int64, fp: Ptr): Int64
 extern "fwrite" def t_fwrite_str(buf: String, sz: Int64, n: Int64, fp: Ptr): Int64
 
 def writeRawSafetensors(path: String, headerJson: String, payloadBytes: Int): Void =
@@ -58,8 +59,8 @@ def writeRawSafetensors(path: String, headerJson: String, payloadBytes: Int): Vo
         None -> (),
         Some(fp) -> {
             let hlen = intToI64(strLen(headerJson));
-            let _ = withAlloca(8, (sp) -> {
-                scopedPtrWriteI64Le(sp, intToI64(0), hlen);
+            let _ = sys.ffi.withStack(8, (sp) -> {
+                sys.ffi.writeI64Le(sp, intToI64(0), hlen);
                 t_fwrite_buf(sp, intToI64(1), intToI64(8), fp)
             });
             let _ = t_fwrite_str(headerJson, intToI64(1), hlen, fp);

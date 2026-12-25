@@ -1,7 +1,8 @@
 // Pure-Sidra CPU Tensor Kernels (`tensor.cpu`).
-// Uses `ForeignPtr` + `withForeignPtr` + `ScopedPtr` Float32 reads/writes and
+// Uses `ForeignPtr` + `withForeignPtr` + `local Ptr` Float32 reads/writes and
 // LLVM math intrinsics in allocation-free leaf loops (safepoint-free & auto-vectorizable).
 
+use sys.ffi
 use std.list.{listLen}
 
 // ============================================================================
@@ -12,7 +13,7 @@ pub def cpuFill(dst: ForeignPtr, n: Int, val: Float32): Void =
     withForeignPtr(dst, (d) -> {
         let i = cellNew(0);
         while (cellGet(i) < n) {
-            scopedPtrWriteF32Le(d, cellGet(i) * 4, val);
+            sys.ffi.writeF32Le(d, cellGet(i) * 4, val);
             cellSet(i, cellGet(i) + 1)
         }
     })
@@ -23,7 +24,7 @@ pub def cpuCopy(dst: ForeignPtr, src: ForeignPtr, n: Int): Void =
             let i = cellNew(0);
             while (cellGet(i) < n) {
                 let off = cellGet(i) * 4;
-                scopedPtrWriteF32Le(d, off, scopedPtrReadF32Le(s, off));
+                sys.ffi.writeF32Le(d, off, sys.ffi.readF32Le(s, off));
                 cellSet(i, cellGet(i) + 1)
             }
         })
@@ -35,7 +36,7 @@ pub def cpuCopyAt(dst: ForeignPtr, dstOff: Int, src: ForeignPtr, srcOff: Int, n:
             let i = cellNew(0);
             while (cellGet(i) < n) {
                 let k = cellGet(i);
-                scopedPtrWriteF32Le(d, (dstOff + k) * 4, scopedPtrReadF32Le(s, (srcOff + k) * 4));
+                sys.ffi.writeF32Le(d, (dstOff + k) * 4, sys.ffi.readF32Le(s, (srcOff + k) * 4));
                 cellSet(i, k + 1)
             }
         })
@@ -49,25 +50,25 @@ pub def cpuBinopSame(op: Int, a: ForeignPtr, b: ForeignPtr, out: ForeignPtr, n: 
                 if (op == 0) {
                     while (cellGet(i) < n) {
                         let off = cellGet(i) * 4;
-                        scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) + scopedPtrReadF32Le(pb, off));
+                        sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) + sys.ffi.readF32Le(pb, off));
                         cellSet(i, cellGet(i) + 1)
                     }
                 } else if (op == 1) {
                     while (cellGet(i) < n) {
                         let off = cellGet(i) * 4;
-                        scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) - scopedPtrReadF32Le(pb, off));
+                        sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) - sys.ffi.readF32Le(pb, off));
                         cellSet(i, cellGet(i) + 1)
                     }
                 } else if (op == 2) {
                     while (cellGet(i) < n) {
                         let off = cellGet(i) * 4;
-                        scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) * scopedPtrReadF32Le(pb, off));
+                        sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) * sys.ffi.readF32Le(pb, off));
                         cellSet(i, cellGet(i) + 1)
                     }
                 } else {
                     while (cellGet(i) < n) {
                         let off = cellGet(i) * 4;
-                        scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) / scopedPtrReadF32Le(pb, off));
+                        sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) / sys.ffi.readF32Le(pb, off));
                         cellSet(i, cellGet(i) + 1)
                     }
                 }
@@ -81,7 +82,7 @@ pub def cpuScale(a: ForeignPtr, s: Float32, out: ForeignPtr, n: Int): Void =
             let i = cellNew(0);
             while (cellGet(i) < n) {
                 let off = cellGet(i) * 4;
-                scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) * s);
+                sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) * s);
                 cellSet(i, cellGet(i) + 1)
             }
         })
@@ -93,7 +94,7 @@ pub def cpuAddScalar(a: ForeignPtr, s: Float32, out: ForeignPtr, n: Int): Void =
             let i = cellNew(0);
             while (cellGet(i) < n) {
                 let off = cellGet(i) * 4;
-                scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) + s);
+                sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) + s);
                 cellSet(i, cellGet(i) + 1)
             }
         })
@@ -105,9 +106,9 @@ pub def cpuAxpy(alpha: Float32, x: ForeignPtr, y: ForeignPtr, n: Int): Void =
             let i = cellNew(0);
             while (cellGet(i) < n) {
                 let off = cellGet(i) * 4;
-                let vy = scopedPtrReadF32Le(py, off);
-                let vx = scopedPtrReadF32Le(px, off);
-                scopedPtrWriteF32Le(py, off, mathFmaF32(alpha, vx, vy));
+                let vy = sys.ffi.readF32Le(py, off);
+                let vx = sys.ffi.readF32Le(px, off);
+                sys.ffi.writeF32Le(py, off, mathFmaF32(alpha, vx, vy));
                 cellSet(i, cellGet(i) + 1)
             }
         })
@@ -119,7 +120,7 @@ pub def cpuPowScalarFwd(a: ForeignPtr, p: Float32, out: ForeignPtr, n: Int): Voi
             let i = cellNew(0);
             while (cellGet(i) < n) {
                 let off = cellGet(i) * 4;
-                scopedPtrWriteF32Le(po, off, mathPowF32(scopedPtrReadF32Le(pa, off), p));
+                sys.ffi.writeF32Le(po, off, mathPowF32(sys.ffi.readF32Le(pa, off), p));
                 cellSet(i, cellGet(i) + 1)
             }
         })
@@ -133,9 +134,9 @@ pub def cpuPowScalarBwd(a: ForeignPtr, gy: ForeignPtr, p: Float32, gx: ForeignPt
                 let i = cellNew(0);
                 while (cellGet(i) < n) {
                     let off = cellGet(i) * 4;
-                    let v = scopedPtrReadF32Le(pa, off);
-                    let g = scopedPtrReadF32Le(pgy, off);
-                    scopedPtrWriteF32Le(pgx, off, g * p * mathPowF32(v, pm1));
+                    let v = sys.ffi.readF32Le(pa, off);
+                    let g = sys.ffi.readF32Le(pgy, off);
+                    sys.ffi.writeF32Le(pgx, off, g * p * mathPowF32(v, pm1));
                     cellSet(i, cellGet(i) + 1)
                 }
             })
@@ -148,9 +149,9 @@ pub def cpuClampFwd(a: ForeignPtr, lo: Float32, hi: Float32, out: ForeignPtr, n:
             let i = cellNew(0);
             while (cellGet(i) < n) {
                 let off = cellGet(i) * 4;
-                let v = scopedPtrReadF32Le(pa, off);
+                let v = sys.ffi.readF32Le(pa, off);
                 let r = if (v < lo) lo else if (v > hi) hi else v;
-                scopedPtrWriteF32Le(po, off, r);
+                sys.ffi.writeF32Le(po, off, r);
                 cellSet(i, cellGet(i) + 1)
             }
         })
@@ -164,9 +165,9 @@ pub def cpuClampBwd(a: ForeignPtr, gy: ForeignPtr, lo: Float32, hi: Float32, gx:
                 let i = cellNew(0);
                 while (cellGet(i) < n) {
                     let off = cellGet(i) * 4;
-                    let v = scopedPtrReadF32Le(pa, off);
-                    let r = if (v >= lo && v <= hi) scopedPtrReadF32Le(pgy, off) else zero;
-                    scopedPtrWriteF32Le(pgx, off, r);
+                    let v = sys.ffi.readF32Le(pa, off);
+                    let r = if (v >= lo && v <= hi) sys.ffi.readF32Le(pgy, off) else zero;
+                    sys.ffi.writeF32Le(pgx, off, r);
                     cellSet(i, cellGet(i) + 1)
                 }
             })
@@ -180,8 +181,8 @@ pub def cpuLeakyReluFwd(a: ForeignPtr, slope: Float32, out: ForeignPtr, n: Int):
             let i = cellNew(0);
             while (cellGet(i) < n) {
                 let off = cellGet(i) * 4;
-                let v = scopedPtrReadF32Le(pa, off);
-                scopedPtrWriteF32Le(po, off, if (v > zero) v else slope * v);
+                let v = sys.ffi.readF32Le(pa, off);
+                sys.ffi.writeF32Le(po, off, if (v > zero) v else slope * v);
                 cellSet(i, cellGet(i) + 1)
             }
         })
@@ -195,9 +196,9 @@ pub def cpuLeakyReluBwd(a: ForeignPtr, gy: ForeignPtr, slope: Float32, gx: Forei
                 let i = cellNew(0);
                 while (cellGet(i) < n) {
                     let off = cellGet(i) * 4;
-                    let v = scopedPtrReadF32Le(pa, off);
-                    let g = scopedPtrReadF32Le(pgy, off);
-                    scopedPtrWriteF32Le(pgx, off, if (v > zero) g else slope * g);
+                    let v = sys.ffi.readF32Le(pa, off);
+                    let g = sys.ffi.readF32Le(pgy, off);
+                    sys.ffi.writeF32Le(pgx, off, if (v > zero) g else slope * g);
                     cellSet(i, cellGet(i) + 1)
                 }
             })
@@ -220,26 +221,26 @@ pub def cpuBcastVecScalar(op: Int, a: ForeignPtr, b: ForeignPtr, out: ForeignPtr
             withForeignPtr(out, (po) -> {
                 let i = cellNew(0);
                 if (bIsScalar) {
-                    let s = scopedPtrReadF32Le(pb, 0);
+                    let s = sys.ffi.readF32Le(pb, 0);
                     if (op == 0) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) + s); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) + s); cellSet(i, cellGet(i) + 1) }
                     } else if (op == 1) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) - s); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) - s); cellSet(i, cellGet(i) + 1) }
                     } else if (op == 2) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) * s); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) * s); cellSet(i, cellGet(i) + 1) }
                     } else {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) / s); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) / s); cellSet(i, cellGet(i) + 1) }
                     }
                 } else {
-                    let s = scopedPtrReadF32Le(pa, 0);
+                    let s = sys.ffi.readF32Le(pa, 0);
                     if (op == 0) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(po, off, s + scopedPtrReadF32Le(pb, off)); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(po, off, s + sys.ffi.readF32Le(pb, off)); cellSet(i, cellGet(i) + 1) }
                     } else if (op == 1) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(po, off, s - scopedPtrReadF32Le(pb, off)); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(po, off, s - sys.ffi.readF32Le(pb, off)); cellSet(i, cellGet(i) + 1) }
                     } else if (op == 2) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(po, off, s * scopedPtrReadF32Le(pb, off)); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(po, off, s * sys.ffi.readF32Le(pb, off)); cellSet(i, cellGet(i) + 1) }
                     } else {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(po, off, s / scopedPtrReadF32Le(pb, off)); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(po, off, s / sys.ffi.readF32Le(pb, off)); cellSet(i, cellGet(i) + 1) }
                     }
                 }
             })
@@ -258,28 +259,28 @@ pub def cpuBcast2dRow(op: Int, a: ForeignPtr, b: ForeignPtr, out: ForeignPtr, ou
                         while (cellGet(o) < outer) {
                             let base = cellGet(o) * inner;
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) + scopedPtrReadF32Le(pb, ki * 4)); cellSet(k, ki + 1) };
+                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) + sys.ffi.readF32Le(pb, ki * 4)); cellSet(k, ki + 1) };
                             cellSet(o, cellGet(o) + 1)
                         }
                     } else if (op == 1) {
                         while (cellGet(o) < outer) {
                             let base = cellGet(o) * inner;
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) - scopedPtrReadF32Le(pb, ki * 4)); cellSet(k, ki + 1) };
+                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) - sys.ffi.readF32Le(pb, ki * 4)); cellSet(k, ki + 1) };
                             cellSet(o, cellGet(o) + 1)
                         }
                     } else if (op == 2) {
                         while (cellGet(o) < outer) {
                             let base = cellGet(o) * inner;
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) * scopedPtrReadF32Le(pb, ki * 4)); cellSet(k, ki + 1) };
+                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) * sys.ffi.readF32Le(pb, ki * 4)); cellSet(k, ki + 1) };
                             cellSet(o, cellGet(o) + 1)
                         }
                     } else {
                         while (cellGet(o) < outer) {
                             let base = cellGet(o) * inner;
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) / scopedPtrReadF32Le(pb, ki * 4)); cellSet(k, ki + 1) };
+                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) / sys.ffi.readF32Le(pb, ki * 4)); cellSet(k, ki + 1) };
                             cellSet(o, cellGet(o) + 1)
                         }
                     }
@@ -288,28 +289,28 @@ pub def cpuBcast2dRow(op: Int, a: ForeignPtr, b: ForeignPtr, out: ForeignPtr, ou
                         while (cellGet(o) < outer) {
                             let base = cellGet(o) * inner;
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, ki * 4) + scopedPtrReadF32Le(pb, off)); cellSet(k, ki + 1) };
+                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, ki * 4) + sys.ffi.readF32Le(pb, off)); cellSet(k, ki + 1) };
                             cellSet(o, cellGet(o) + 1)
                         }
                     } else if (op == 1) {
                         while (cellGet(o) < outer) {
                             let base = cellGet(o) * inner;
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, ki * 4) - scopedPtrReadF32Le(pb, off)); cellSet(k, ki + 1) };
+                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, ki * 4) - sys.ffi.readF32Le(pb, off)); cellSet(k, ki + 1) };
                             cellSet(o, cellGet(o) + 1)
                         }
                     } else if (op == 2) {
                         while (cellGet(o) < outer) {
                             let base = cellGet(o) * inner;
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, ki * 4) * scopedPtrReadF32Le(pb, off)); cellSet(k, ki + 1) };
+                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, ki * 4) * sys.ffi.readF32Le(pb, off)); cellSet(k, ki + 1) };
                             cellSet(o, cellGet(o) + 1)
                         }
                     } else {
                         while (cellGet(o) < outer) {
                             let base = cellGet(o) * inner;
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, ki * 4) / scopedPtrReadF32Le(pb, off)); cellSet(k, ki + 1) };
+                            while (cellGet(k) < inner) { let ki = cellGet(k); let off = (base + ki) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, ki * 4) / sys.ffi.readF32Le(pb, off)); cellSet(k, ki + 1) };
                             cellSet(o, cellGet(o) + 1)
                         }
                     }
@@ -328,60 +329,60 @@ pub def cpuBcast2dCol(op: Int, a: ForeignPtr, b: ForeignPtr, out: ForeignPtr, ou
                 if (bIsCol) {
                     if (op == 0) {
                         while (cellGet(o) < outer) {
-                            let oi = cellGet(o); let base = oi * inner; let s = scopedPtrReadF32Le(pb, oi * 4);
+                            let oi = cellGet(o); let base = oi * inner; let s = sys.ffi.readF32Le(pb, oi * 4);
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) + s); cellSet(k, cellGet(k) + 1) };
+                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) + s); cellSet(k, cellGet(k) + 1) };
                             cellSet(o, oi + 1)
                         }
                     } else if (op == 1) {
                         while (cellGet(o) < outer) {
-                            let oi = cellGet(o); let base = oi * inner; let s = scopedPtrReadF32Le(pb, oi * 4);
+                            let oi = cellGet(o); let base = oi * inner; let s = sys.ffi.readF32Le(pb, oi * 4);
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) - s); cellSet(k, cellGet(k) + 1) };
+                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) - s); cellSet(k, cellGet(k) + 1) };
                             cellSet(o, oi + 1)
                         }
                     } else if (op == 2) {
                         while (cellGet(o) < outer) {
-                            let oi = cellGet(o); let base = oi * inner; let s = scopedPtrReadF32Le(pb, oi * 4);
+                            let oi = cellGet(o); let base = oi * inner; let s = sys.ffi.readF32Le(pb, oi * 4);
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) * s); cellSet(k, cellGet(k) + 1) };
+                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) * s); cellSet(k, cellGet(k) + 1) };
                             cellSet(o, oi + 1)
                         }
                     } else {
                         while (cellGet(o) < outer) {
-                            let oi = cellGet(o); let base = oi * inner; let s = scopedPtrReadF32Le(pb, oi * 4);
+                            let oi = cellGet(o); let base = oi * inner; let s = sys.ffi.readF32Le(pb, oi * 4);
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(pa, off) / s); cellSet(k, cellGet(k) + 1) };
+                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(pa, off) / s); cellSet(k, cellGet(k) + 1) };
                             cellSet(o, oi + 1)
                         }
                     }
                 } else {
                     if (op == 0) {
                         while (cellGet(o) < outer) {
-                            let oi = cellGet(o); let base = oi * inner; let s = scopedPtrReadF32Le(pa, oi * 4);
+                            let oi = cellGet(o); let base = oi * inner; let s = sys.ffi.readF32Le(pa, oi * 4);
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; scopedPtrWriteF32Le(po, off, s + scopedPtrReadF32Le(pb, off)); cellSet(k, cellGet(k) + 1) };
+                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; sys.ffi.writeF32Le(po, off, s + sys.ffi.readF32Le(pb, off)); cellSet(k, cellGet(k) + 1) };
                             cellSet(o, oi + 1)
                         }
                     } else if (op == 1) {
                         while (cellGet(o) < outer) {
-                            let oi = cellGet(o); let base = oi * inner; let s = scopedPtrReadF32Le(pa, oi * 4);
+                            let oi = cellGet(o); let base = oi * inner; let s = sys.ffi.readF32Le(pa, oi * 4);
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; scopedPtrWriteF32Le(po, off, s - scopedPtrReadF32Le(pb, off)); cellSet(k, cellGet(k) + 1) };
+                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; sys.ffi.writeF32Le(po, off, s - sys.ffi.readF32Le(pb, off)); cellSet(k, cellGet(k) + 1) };
                             cellSet(o, oi + 1)
                         }
                     } else if (op == 2) {
                         while (cellGet(o) < outer) {
-                            let oi = cellGet(o); let base = oi * inner; let s = scopedPtrReadF32Le(pa, oi * 4);
+                            let oi = cellGet(o); let base = oi * inner; let s = sys.ffi.readF32Le(pa, oi * 4);
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; scopedPtrWriteF32Le(po, off, s * scopedPtrReadF32Le(pb, off)); cellSet(k, cellGet(k) + 1) };
+                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; sys.ffi.writeF32Le(po, off, s * sys.ffi.readF32Le(pb, off)); cellSet(k, cellGet(k) + 1) };
                             cellSet(o, oi + 1)
                         }
                     } else {
                         while (cellGet(o) < outer) {
-                            let oi = cellGet(o); let base = oi * inner; let s = scopedPtrReadF32Le(pa, oi * 4);
+                            let oi = cellGet(o); let base = oi * inner; let s = sys.ffi.readF32Le(pa, oi * 4);
                             cellSet(k, 0);
-                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; scopedPtrWriteF32Le(po, off, s / scopedPtrReadF32Le(pb, off)); cellSet(k, cellGet(k) + 1) };
+                            while (cellGet(k) < inner) { let off = (base + cellGet(k)) * 4; sys.ffi.writeF32Le(po, off, s / sys.ffi.readF32Le(pb, off)); cellSet(k, cellGet(k) + 1) };
                             cellSet(o, oi + 1)
                         }
                     }
@@ -406,7 +407,7 @@ pub def cpuBcast3dMid(op: Int, a: ForeignPtr, b: ForeignPtr, out: ForeignPtr, d0
                             while (cellGet(i1) < d1) {
                                 let aBase = a0Base + cellGet(i1) * d2;
                                 cellSet(k, 0);
-                                while (cellGet(k) < d2) { let ki = cellGet(k); let aOff = (aBase + ki) * 4; scopedPtrWriteF32Le(po, aOff, scopedPtrReadF32Le(pa, aOff) + scopedPtrReadF32Le(pb, (bBase + ki) * 4)); cellSet(k, ki + 1) };
+                                while (cellGet(k) < d2) { let ki = cellGet(k); let aOff = (aBase + ki) * 4; sys.ffi.writeF32Le(po, aOff, sys.ffi.readF32Le(pa, aOff) + sys.ffi.readF32Le(pb, (bBase + ki) * 4)); cellSet(k, ki + 1) };
                                 cellSet(i1, cellGet(i1) + 1)
                             };
                             cellSet(i0, b0 + 1)
@@ -418,7 +419,7 @@ pub def cpuBcast3dMid(op: Int, a: ForeignPtr, b: ForeignPtr, out: ForeignPtr, d0
                             while (cellGet(i1) < d1) {
                                 let aBase = a0Base + cellGet(i1) * d2;
                                 cellSet(k, 0);
-                                while (cellGet(k) < d2) { let ki = cellGet(k); let aOff = (aBase + ki) * 4; scopedPtrWriteF32Le(po, aOff, scopedPtrReadF32Le(pa, aOff) - scopedPtrReadF32Le(pb, (bBase + ki) * 4)); cellSet(k, ki + 1) };
+                                while (cellGet(k) < d2) { let ki = cellGet(k); let aOff = (aBase + ki) * 4; sys.ffi.writeF32Le(po, aOff, sys.ffi.readF32Le(pa, aOff) - sys.ffi.readF32Le(pb, (bBase + ki) * 4)); cellSet(k, ki + 1) };
                                 cellSet(i1, cellGet(i1) + 1)
                             };
                             cellSet(i0, b0 + 1)
@@ -430,7 +431,7 @@ pub def cpuBcast3dMid(op: Int, a: ForeignPtr, b: ForeignPtr, out: ForeignPtr, d0
                             while (cellGet(i1) < d1) {
                                 let aBase = a0Base + cellGet(i1) * d2;
                                 cellSet(k, 0);
-                                while (cellGet(k) < d2) { let ki = cellGet(k); let aOff = (aBase + ki) * 4; scopedPtrWriteF32Le(po, aOff, scopedPtrReadF32Le(pa, aOff) * scopedPtrReadF32Le(pb, (bBase + ki) * 4)); cellSet(k, ki + 1) };
+                                while (cellGet(k) < d2) { let ki = cellGet(k); let aOff = (aBase + ki) * 4; sys.ffi.writeF32Le(po, aOff, sys.ffi.readF32Le(pa, aOff) * sys.ffi.readF32Le(pb, (bBase + ki) * 4)); cellSet(k, ki + 1) };
                                 cellSet(i1, cellGet(i1) + 1)
                             };
                             cellSet(i0, b0 + 1)
@@ -442,7 +443,7 @@ pub def cpuBcast3dMid(op: Int, a: ForeignPtr, b: ForeignPtr, out: ForeignPtr, d0
                             while (cellGet(i1) < d1) {
                                 let aBase = a0Base + cellGet(i1) * d2;
                                 cellSet(k, 0);
-                                while (cellGet(k) < d2) { let ki = cellGet(k); let aOff = (aBase + ki) * 4; scopedPtrWriteF32Le(po, aOff, scopedPtrReadF32Le(pa, aOff) / scopedPtrReadF32Le(pb, (bBase + ki) * 4)); cellSet(k, ki + 1) };
+                                while (cellGet(k) < d2) { let ki = cellGet(k); let aOff = (aBase + ki) * 4; sys.ffi.writeF32Le(po, aOff, sys.ffi.readF32Le(pa, aOff) / sys.ffi.readF32Le(pb, (bBase + ki) * 4)); cellSet(k, ki + 1) };
                                 cellSet(i1, cellGet(i1) + 1)
                             };
                             cellSet(i0, b0 + 1)
@@ -456,7 +457,7 @@ pub def cpuBcast3dMid(op: Int, a: ForeignPtr, b: ForeignPtr, out: ForeignPtr, d0
                             while (cellGet(i1) < d1) {
                                 let bBase = b0Base + cellGet(i1) * d2;
                                 cellSet(k, 0);
-                                while (cellGet(k) < d2) { let ki = cellGet(k); let bOff = (bBase + ki) * 4; scopedPtrWriteF32Le(po, bOff, scopedPtrReadF32Le(pa, (aBase + ki) * 4) + scopedPtrReadF32Le(pb, bOff)); cellSet(k, ki + 1) };
+                                while (cellGet(k) < d2) { let ki = cellGet(k); let bOff = (bBase + ki) * 4; sys.ffi.writeF32Le(po, bOff, sys.ffi.readF32Le(pa, (aBase + ki) * 4) + sys.ffi.readF32Le(pb, bOff)); cellSet(k, ki + 1) };
                                 cellSet(i1, cellGet(i1) + 1)
                             };
                             cellSet(i0, b0 + 1)
@@ -468,7 +469,7 @@ pub def cpuBcast3dMid(op: Int, a: ForeignPtr, b: ForeignPtr, out: ForeignPtr, d0
                             while (cellGet(i1) < d1) {
                                 let bBase = b0Base + cellGet(i1) * d2;
                                 cellSet(k, 0);
-                                while (cellGet(k) < d2) { let ki = cellGet(k); let bOff = (bBase + ki) * 4; scopedPtrWriteF32Le(po, bOff, scopedPtrReadF32Le(pa, (aBase + ki) * 4) - scopedPtrReadF32Le(pb, bOff)); cellSet(k, ki + 1) };
+                                while (cellGet(k) < d2) { let ki = cellGet(k); let bOff = (bBase + ki) * 4; sys.ffi.writeF32Le(po, bOff, sys.ffi.readF32Le(pa, (aBase + ki) * 4) - sys.ffi.readF32Le(pb, bOff)); cellSet(k, ki + 1) };
                                 cellSet(i1, cellGet(i1) + 1)
                             };
                             cellSet(i0, b0 + 1)
@@ -480,7 +481,7 @@ pub def cpuBcast3dMid(op: Int, a: ForeignPtr, b: ForeignPtr, out: ForeignPtr, d0
                             while (cellGet(i1) < d1) {
                                 let bBase = b0Base + cellGet(i1) * d2;
                                 cellSet(k, 0);
-                                while (cellGet(k) < d2) { let ki = cellGet(k); let bOff = (bBase + ki) * 4; scopedPtrWriteF32Le(po, bOff, scopedPtrReadF32Le(pa, (aBase + ki) * 4) * scopedPtrReadF32Le(pb, bOff)); cellSet(k, ki + 1) };
+                                while (cellGet(k) < d2) { let ki = cellGet(k); let bOff = (bBase + ki) * 4; sys.ffi.writeF32Le(po, bOff, sys.ffi.readF32Le(pa, (aBase + ki) * 4) * sys.ffi.readF32Le(pb, bOff)); cellSet(k, ki + 1) };
                                 cellSet(i1, cellGet(i1) + 1)
                             };
                             cellSet(i0, b0 + 1)
@@ -492,7 +493,7 @@ pub def cpuBcast3dMid(op: Int, a: ForeignPtr, b: ForeignPtr, out: ForeignPtr, d0
                             while (cellGet(i1) < d1) {
                                 let bBase = b0Base + cellGet(i1) * d2;
                                 cellSet(k, 0);
-                                while (cellGet(k) < d2) { let ki = cellGet(k); let bOff = (bBase + ki) * 4; scopedPtrWriteF32Le(po, bOff, scopedPtrReadF32Le(pa, (aBase + ki) * 4) / scopedPtrReadF32Le(pb, bOff)); cellSet(k, ki + 1) };
+                                while (cellGet(k) < d2) { let ki = cellGet(k); let bOff = (bBase + ki) * 4; sys.ffi.writeF32Le(po, bOff, sys.ffi.readF32Le(pa, (aBase + ki) * 4) / sys.ffi.readF32Le(pb, bOff)); cellSet(k, ki + 1) };
                                 cellSet(i1, cellGet(i1) + 1)
                             };
                             cellSet(i0, b0 + 1)
@@ -510,10 +511,10 @@ pub def cpuReduceAllToBuf(src: ForeignPtr, dst: ForeignPtr, n: Int): Void =
             let acc = cellNew(floatToF32(0.0));
             let i = cellNew(0);
             while (cellGet(i) < n) {
-                cellSet(acc, cellGet(acc) + scopedPtrReadF32Le(ps, cellGet(i) * 4));
+                cellSet(acc, cellGet(acc) + sys.ffi.readF32Le(ps, cellGet(i) * 4));
                 cellSet(i, cellGet(i) + 1)
             };
-            scopedPtrWriteF32Le(pd, 0, cellGet(acc))
+            sys.ffi.writeF32Le(pd, 0, cellGet(acc))
         })
     )
 
@@ -530,7 +531,7 @@ pub def cpuReduce2dOuter(src: ForeignPtr, dst: ForeignPtr, outer: Int, inner: In
                 while (cellGet(k) < inner) {
                     let ki = cellGet(k);
                     let doff = ki * 4;
-                    scopedPtrWriteF32Le(pd, doff, scopedPtrReadF32Le(pd, doff) + scopedPtrReadF32Le(ps, (base + ki) * 4));
+                    sys.ffi.writeF32Le(pd, doff, sys.ffi.readF32Le(pd, doff) + sys.ffi.readF32Le(ps, (base + ki) * 4));
                     cellSet(k, ki + 1)
                 };
                 cellSet(o, cellGet(o) + 1)
@@ -553,10 +554,10 @@ pub def cpuReduce2dInner(src: ForeignPtr, dst: ForeignPtr, outer: Int, inner: In
                 cellSet(acc, zero);
                 cellSet(k, 0);
                 while (cellGet(k) < inner) {
-                    cellSet(acc, cellGet(acc) + scopedPtrReadF32Le(ps, (base + cellGet(k)) * 4));
+                    cellSet(acc, cellGet(acc) + sys.ffi.readF32Le(ps, (base + cellGet(k)) * 4));
                     cellSet(k, cellGet(k) + 1)
                 };
-                scopedPtrWriteF32Le(pd, oi * 4, cellGet(acc));
+                sys.ffi.writeF32Le(pd, oi * 4, cellGet(acc));
                 cellSet(o, oi + 1)
             }
         })
@@ -581,7 +582,7 @@ pub def cpuReduce3dMid(src: ForeignPtr, dst: ForeignPtr, d0: Int, d1: Int, d2: I
                     while (cellGet(k) < d2) {
                         let ki = cellGet(k);
                         let doff = (dstBase + ki) * 4;
-                        scopedPtrWriteF32Le(pd, doff, scopedPtrReadF32Le(pd, doff) + scopedPtrReadF32Le(ps, (srcBase + ki) * 4));
+                        sys.ffi.writeF32Le(pd, doff, sys.ffi.readF32Le(pd, doff) + sys.ffi.readF32Le(ps, (srcBase + ki) * 4));
                         cellSet(k, ki + 1)
                     };
                     cellSet(i1, cellGet(i1) + 1)
@@ -611,11 +612,11 @@ pub def cpuReduce3dOuterInner(src: ForeignPtr, dst: ForeignPtr, d0: Int, d1: Int
                     cellSet(acc, zero);
                     cellSet(k, 0);
                     while (cellGet(k) < d2) {
-                        cellSet(acc, cellGet(acc) + scopedPtrReadF32Le(ps, (srcBase + cellGet(k)) * 4));
+                        cellSet(acc, cellGet(acc) + sys.ffi.readF32Le(ps, (srcBase + cellGet(k)) * 4));
                         cellSet(k, cellGet(k) + 1)
                     };
                     let doff = b1 * 4;
-                    scopedPtrWriteF32Le(pd, doff, scopedPtrReadF32Le(pd, doff) + cellGet(acc));
+                    sys.ffi.writeF32Le(pd, doff, sys.ffi.readF32Le(pd, doff) + cellGet(acc));
                     cellSet(i1, b1 + 1)
                 };
                 cellSet(i0, cellGet(i0) + 1)
@@ -641,9 +642,9 @@ pub def cpuBcastBinop(
                         withForeignPtr(b, (pb) ->
                             withForeignPtr(out, (po) -> {
                                 let lastD = ndim - 1;
-                                let lastDim = scopedPtrReadI32Le(psh, lastD * 4);
-                                let saLast = scopedPtrReadI32Le(psa, lastD * 4);
-                                let sbLast = scopedPtrReadI32Le(psb, lastD * 4);
+                                let lastDim = sys.ffi.readI32Le(psh, lastD * 4);
+                                let saLast = sys.ffi.readI32Le(psa, lastD * 4);
+                                let sbLast = sys.ffi.readI32Le(psb, lastD * 4);
                                 let step = if (lastDim > 0) lastDim else 1;
                                 let outIdx = cellNew(0);
                                 let oaBase = cellNew(0);
@@ -660,25 +661,25 @@ pub def cpuBcastBinop(
                                     if (op == 0) {
                                         while (cellGet(k) < inner) {
                                             let ki = cellGet(k);
-                                            scopedPtrWriteF32Le(po, (oBase + ki) * 4, scopedPtrReadF32Le(pa, (aBase + ki * saLast) * 4) + scopedPtrReadF32Le(pb, (bBase + ki * sbLast) * 4));
+                                            sys.ffi.writeF32Le(po, (oBase + ki) * 4, sys.ffi.readF32Le(pa, (aBase + ki * saLast) * 4) + sys.ffi.readF32Le(pb, (bBase + ki * sbLast) * 4));
                                             cellSet(k, ki + 1)
                                         }
                                     } else if (op == 1) {
                                         while (cellGet(k) < inner) {
                                             let ki = cellGet(k);
-                                            scopedPtrWriteF32Le(po, (oBase + ki) * 4, scopedPtrReadF32Le(pa, (aBase + ki * saLast) * 4) - scopedPtrReadF32Le(pb, (bBase + ki * sbLast) * 4));
+                                            sys.ffi.writeF32Le(po, (oBase + ki) * 4, sys.ffi.readF32Le(pa, (aBase + ki * saLast) * 4) - sys.ffi.readF32Le(pb, (bBase + ki * sbLast) * 4));
                                             cellSet(k, ki + 1)
                                         }
                                     } else if (op == 2) {
                                         while (cellGet(k) < inner) {
                                             let ki = cellGet(k);
-                                            scopedPtrWriteF32Le(po, (oBase + ki) * 4, scopedPtrReadF32Le(pa, (aBase + ki * saLast) * 4) * scopedPtrReadF32Le(pb, (bBase + ki * sbLast) * 4));
+                                            sys.ffi.writeF32Le(po, (oBase + ki) * 4, sys.ffi.readF32Le(pa, (aBase + ki * saLast) * 4) * sys.ffi.readF32Le(pb, (bBase + ki * sbLast) * 4));
                                             cellSet(k, ki + 1)
                                         }
                                     } else {
                                         while (cellGet(k) < inner) {
                                             let ki = cellGet(k);
-                                            scopedPtrWriteF32Le(po, (oBase + ki) * 4, scopedPtrReadF32Le(pa, (aBase + ki * saLast) * 4) / scopedPtrReadF32Le(pb, (bBase + ki * sbLast) * 4));
+                                            sys.ffi.writeF32Le(po, (oBase + ki) * 4, sys.ffi.readF32Le(pa, (aBase + ki * saLast) * 4) / sys.ffi.readF32Le(pb, (bBase + ki * sbLast) * 4));
                                             cellSet(k, ki + 1)
                                         }
                                     };
@@ -689,9 +690,9 @@ pub def cpuBcastBinop(
                                     while (cellGet(d) >= 0 && cellGet(carry)) {
                                         let di = cellGet(d);
                                         let doff = di * 4;
-                                        let lim = scopedPtrReadI32Le(psh, doff);
-                                        let sa = scopedPtrReadI32Le(psa, doff);
-                                        let sb = scopedPtrReadI32Le(psb, doff);
+                                        let lim = sys.ffi.readI32Le(psh, doff);
+                                        let sa = sys.ffi.readI32Le(psa, doff);
+                                        let sb = sys.ffi.readI32Le(psb, doff);
                                         let nxt = arrayGet(coords, di) + 1;
                                         if (nxt < lim) {
                                             arraySet(coords, di, nxt);
@@ -730,8 +731,8 @@ pub def cpuBcastReduceSum(
                 withForeignPtr(src, (ps) ->
                     withForeignPtr(dst, (pd) -> {
                         let lastD = ndim - 1;
-                        let lastDim = scopedPtrReadI32Le(psh, lastD * 4);
-                        let sdLast = scopedPtrReadI32Le(psd, lastD * 4);
+                        let lastDim = sys.ffi.readI32Le(psh, lastD * 4);
+                        let sdLast = sys.ffi.readI32Le(psd, lastD * 4);
                         let step = if (lastDim > 0) lastDim else 1;
                         let srcIdx = cellNew(0);
                         let odBase = cellNew(0);
@@ -746,23 +747,23 @@ pub def cpuBcastReduceSum(
                             if (sdLast == 0) {
                                 let acc = cellNew(floatToF32(0.0));
                                 while (cellGet(k) < inner) {
-                                    cellSet(acc, cellGet(acc) + scopedPtrReadF32Le(ps, (sBase + cellGet(k)) * 4));
+                                    cellSet(acc, cellGet(acc) + sys.ffi.readF32Le(ps, (sBase + cellGet(k)) * 4));
                                     cellSet(k, cellGet(k) + 1)
                                 };
                                 let doff = dBase * 4;
-                                scopedPtrWriteF32Le(pd, doff, scopedPtrReadF32Le(pd, doff) + cellGet(acc))
+                                sys.ffi.writeF32Le(pd, doff, sys.ffi.readF32Le(pd, doff) + cellGet(acc))
                             } else if (sdLast == 1) {
                                 while (cellGet(k) < inner) {
                                     let ki = cellGet(k);
                                     let doff = (dBase + ki) * 4;
-                                    scopedPtrWriteF32Le(pd, doff, scopedPtrReadF32Le(pd, doff) + scopedPtrReadF32Le(ps, (sBase + ki) * 4));
+                                    sys.ffi.writeF32Le(pd, doff, sys.ffi.readF32Le(pd, doff) + sys.ffi.readF32Le(ps, (sBase + ki) * 4));
                                     cellSet(k, ki + 1)
                                 }
                             } else {
                                 while (cellGet(k) < inner) {
                                     let ki = cellGet(k);
                                     let doff = (dBase + ki * sdLast) * 4;
-                                    scopedPtrWriteF32Le(pd, doff, scopedPtrReadF32Le(pd, doff) + scopedPtrReadF32Le(ps, (sBase + ki) * 4));
+                                    sys.ffi.writeF32Le(pd, doff, sys.ffi.readF32Le(pd, doff) + sys.ffi.readF32Le(ps, (sBase + ki) * 4));
                                     cellSet(k, ki + 1)
                                 }
                             };
@@ -772,8 +773,8 @@ pub def cpuBcastReduceSum(
                             while (cellGet(d) >= 0 && cellGet(carry)) {
                                 let di = cellGet(d);
                                 let doff = di * 4;
-                                let lim = scopedPtrReadI32Le(psh, doff);
-                                let sd = scopedPtrReadI32Le(psd, doff);
+                                let lim = sys.ffi.readI32Le(psh, doff);
+                                let sd = sys.ffi.readI32Le(psd, doff);
                                 let nxt = arrayGet(coords, di) + 1;
                                 if (nxt < lim) {
                                     arraySet(coords, di, nxt);
@@ -826,7 +827,7 @@ pub def cpuUnaryFwd(op: Int, x: ForeignPtr, out: ForeignPtr, n: Int): Void =
             if (op == 0) {
                 while (cellGet(i) < n) {
                     let off = cellGet(i) * 4;
-                    let v = scopedPtrReadF32Le(px, off);
+                    let v = sys.ffi.readF32Le(px, off);
                     let xc = if (v < expLo) expLo else if (v > expHi) expHi else v;
                     let kf = mathFloorF32(mathFmaF32(xc, log2e, half));
                     let r = mathFmaF32(kf, ln2Lo, mathFmaF32(kf, ln2Hi, xc));
@@ -837,23 +838,23 @@ pub def cpuUnaryFwd(op: Int, x: ForeignPtr, out: ForeignPtr, n: Int): Void =
                     let p5 = mathFmaF32(p4, r, c0);
                     let p6 = mathFmaF32(p5, r * r, r + one);
                     let s2k = bits32ToF32((f32ToInt(kf) + 127) << 23);
-                    scopedPtrWriteF32Le(po, off, p6 * s2k);
+                    sys.ffi.writeF32Le(po, off, p6 * s2k);
                     cellSet(i, cellGet(i) + 1)
                 }
             } else if (op == 1) {
-                while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(po, off, mathLogF32(scopedPtrReadF32Le(px, off))); cellSet(i, cellGet(i) + 1) }
+                while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(po, off, mathLogF32(sys.ffi.readF32Le(px, off))); cellSet(i, cellGet(i) + 1) }
             } else if (op == 2) {
-                while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(po, off, mathSqrtF32(scopedPtrReadF32Le(px, off))); cellSet(i, cellGet(i) + 1) }
+                while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(po, off, mathSqrtF32(sys.ffi.readF32Le(px, off))); cellSet(i, cellGet(i) + 1) }
             } else if (op == 3) {
-                while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(po, off, one / mathSqrtF32(scopedPtrReadF32Le(px, off))); cellSet(i, cellGet(i) + 1) }
+                while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(po, off, one / mathSqrtF32(sys.ffi.readF32Le(px, off))); cellSet(i, cellGet(i) + 1) }
             } else if (op == 4) {
-                while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(po, off, mathAbsF32(scopedPtrReadF32Le(px, off))); cellSet(i, cellGet(i) + 1) }
+                while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(po, off, mathAbsF32(sys.ffi.readF32Le(px, off))); cellSet(i, cellGet(i) + 1) }
             } else if (op == 5) {
-                while (cellGet(i) < n) { let off = cellGet(i) * 4; let v = scopedPtrReadF32Le(px, off); scopedPtrWriteF32Le(po, off, v * v); cellSet(i, cellGet(i) + 1) }
+                while (cellGet(i) < n) { let off = cellGet(i) * 4; let v = sys.ffi.readF32Le(px, off); sys.ffi.writeF32Le(po, off, v * v); cellSet(i, cellGet(i) + 1) }
             } else if (op == 6) {
                 while (cellGet(i) < n) {
                     let off = cellGet(i) * 4;
-                    let v = scopedPtrReadF32Le(px, off);
+                    let v = sys.ffi.readF32Le(px, off);
                     let xc = if (v < tanhNeg) tanhNeg else if (v > tanhLim) tanhLim else v;
                     let x2 = xc + xc;
                     let kf = mathFloorF32(mathFmaF32(x2, log2e, half));
@@ -865,13 +866,13 @@ pub def cpuUnaryFwd(op: Int, x: ForeignPtr, out: ForeignPtr, n: Int): Void =
                     let p5 = mathFmaF32(p4, r, c0);
                     let p6 = mathFmaF32(p5, r * r, r + one);
                     let e2x = p6 * bits32ToF32((f32ToInt(kf) + 127) << 23);
-                    scopedPtrWriteF32Le(po, off, (e2x - one) / (e2x + one));
+                    sys.ffi.writeF32Le(po, off, (e2x - one) / (e2x + one));
                     cellSet(i, cellGet(i) + 1)
                 }
             } else if (op == 7) {
                 while (cellGet(i) < n) {
                     let off = cellGet(i) * 4;
-                    let v = zero - scopedPtrReadF32Le(px, off);
+                    let v = zero - sys.ffi.readF32Le(px, off);
                     let xc = if (v < expLo) expLo else if (v > expHi) expHi else v;
                     let kf = mathFloorF32(mathFmaF32(xc, log2e, half));
                     let r = mathFmaF32(kf, ln2Lo, mathFmaF32(kf, ln2Hi, xc));
@@ -882,15 +883,15 @@ pub def cpuUnaryFwd(op: Int, x: ForeignPtr, out: ForeignPtr, n: Int): Void =
                     let p5 = mathFmaF32(p4, r, c0);
                     let p6 = mathFmaF32(p5, r * r, r + one);
                     let ex = p6 * bits32ToF32((f32ToInt(kf) + 127) << 23);
-                    scopedPtrWriteF32Le(po, off, one / (one + ex));
+                    sys.ffi.writeF32Le(po, off, one / (one + ex));
                     cellSet(i, cellGet(i) + 1)
                 }
             } else if (op == 8) {
-                while (cellGet(i) < n) { let off = cellGet(i) * 4; let v = scopedPtrReadF32Le(px, off); scopedPtrWriteF32Le(po, off, if (v >= zero) mathFloorF32(v + half) else mathCeilF32(v - half)); cellSet(i, cellGet(i) + 1) }
+                while (cellGet(i) < n) { let off = cellGet(i) * 4; let v = sys.ffi.readF32Le(px, off); sys.ffi.writeF32Le(po, off, if (v >= zero) mathFloorF32(v + half) else mathCeilF32(v - half)); cellSet(i, cellGet(i) + 1) }
             } else if (op == 9) {
                 while (cellGet(i) < n) {
                     let off = cellGet(i) * 4;
-                    let v0 = scopedPtrReadF32Le(px, off);
+                    let v0 = sys.ffi.readF32Le(px, off);
                     let v = zero - v0;
                     let xc = if (v < expLo) expLo else if (v > expHi) expHi else v;
                     let kf = mathFloorF32(mathFmaF32(xc, log2e, half));
@@ -902,13 +903,13 @@ pub def cpuUnaryFwd(op: Int, x: ForeignPtr, out: ForeignPtr, n: Int): Void =
                     let p5 = mathFmaF32(p4, r, c0);
                     let p6 = mathFmaF32(p5, r * r, r + one);
                     let ex = p6 * bits32ToF32((f32ToInt(kf) + 127) << 23);
-                    scopedPtrWriteF32Le(po, off, v0 / (one + ex));
+                    sys.ffi.writeF32Le(po, off, v0 / (one + ex));
                     cellSet(i, cellGet(i) + 1)
                 }
             } else if (op == 10) {
                 while (cellGet(i) < n) {
                     let off = cellGet(i) * 4;
-                    let v = scopedPtrReadF32Le(px, off);
+                    let v = sys.ffi.readF32Le(px, off);
                     let u = gc * (v + gk * v * v * v);
                     let uc = if (u < tanhNeg) tanhNeg else if (u > tanhLim) tanhLim else u;
                     let u2 = uc + uc;
@@ -922,11 +923,11 @@ pub def cpuUnaryFwd(op: Int, x: ForeignPtr, out: ForeignPtr, n: Int): Void =
                     let p6 = mathFmaF32(p5, r * r, r + one);
                     let e2u = p6 * bits32ToF32((f32ToInt(kf) + 127) << 23);
                     let th = (e2u - one) / (e2u + one);
-                    scopedPtrWriteF32Le(po, off, half * v * (one + th));
+                    sys.ffi.writeF32Le(po, off, half * v * (one + th));
                     cellSet(i, cellGet(i) + 1)
                 }
             } else {
-                while (cellGet(i) < n) { let off = cellGet(i) * 4; let v = scopedPtrReadF32Le(px, off); scopedPtrWriteF32Le(po, off, if (v > zero) v else zero); cellSet(i, cellGet(i) + 1) }
+                while (cellGet(i) < n) { let off = cellGet(i) * 4; let v = sys.ffi.readF32Le(px, off); sys.ffi.writeF32Le(po, off, if (v > zero) v else zero); cellSet(i, cellGet(i) + 1) }
             }
         })
     )
@@ -959,28 +960,28 @@ pub def cpuUnaryBwd(op: Int, x: ForeignPtr, y: ForeignPtr, gy: ForeignPtr, gx: F
                     let tanhNeg = floatToF32(-9.5);
                     let i = cellNew(0);
                     if (op == 0) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(pgx, off, scopedPtrReadF32Le(pgy, off) * scopedPtrReadF32Le(py, off)); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(pgx, off, sys.ffi.readF32Le(pgy, off) * sys.ffi.readF32Le(py, off)); cellSet(i, cellGet(i) + 1) }
                     } else if (op == 1) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(pgx, off, scopedPtrReadF32Le(pgy, off) / scopedPtrReadF32Le(px, off)); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(pgx, off, sys.ffi.readF32Le(pgy, off) / sys.ffi.readF32Le(px, off)); cellSet(i, cellGet(i) + 1) }
                     } else if (op == 2) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(pgx, off, scopedPtrReadF32Le(pgy, off) / (two * scopedPtrReadF32Le(py, off) + eps)); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(pgx, off, sys.ffi.readF32Le(pgy, off) / (two * sys.ffi.readF32Le(py, off) + eps)); cellSet(i, cellGet(i) + 1) }
                     } else if (op == 3) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; let yv = scopedPtrReadF32Le(py, off); scopedPtrWriteF32Le(pgx, off, (zero - half) * scopedPtrReadF32Le(pgy, off) * yv * yv * yv); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; let yv = sys.ffi.readF32Le(py, off); sys.ffi.writeF32Le(pgx, off, (zero - half) * sys.ffi.readF32Le(pgy, off) * yv * yv * yv); cellSet(i, cellGet(i) + 1) }
                     } else if (op == 4) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; let v = scopedPtrReadF32Le(px, off); let g = scopedPtrReadF32Le(pgy, off); scopedPtrWriteF32Le(pgx, off, if (v > zero) g else if (v < zero) zero - g else zero); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; let v = sys.ffi.readF32Le(px, off); let g = sys.ffi.readF32Le(pgy, off); sys.ffi.writeF32Le(pgx, off, if (v > zero) g else if (v < zero) zero - g else zero); cellSet(i, cellGet(i) + 1) }
                     } else if (op == 5) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; scopedPtrWriteF32Le(pgx, off, two * scopedPtrReadF32Le(px, off) * scopedPtrReadF32Le(pgy, off)); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; sys.ffi.writeF32Le(pgx, off, two * sys.ffi.readF32Le(px, off) * sys.ffi.readF32Le(pgy, off)); cellSet(i, cellGet(i) + 1) }
                     } else if (op == 6) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; let yv = scopedPtrReadF32Le(py, off); scopedPtrWriteF32Le(pgx, off, scopedPtrReadF32Le(pgy, off) * (one - yv * yv)); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; let yv = sys.ffi.readF32Le(py, off); sys.ffi.writeF32Le(pgx, off, sys.ffi.readF32Le(pgy, off) * (one - yv * yv)); cellSet(i, cellGet(i) + 1) }
                     } else if (op == 7) {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; let yv = scopedPtrReadF32Le(py, off); scopedPtrWriteF32Le(pgx, off, scopedPtrReadF32Le(pgy, off) * yv * (one - yv)); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; let yv = sys.ffi.readF32Le(py, off); sys.ffi.writeF32Le(pgx, off, sys.ffi.readF32Le(pgy, off) * yv * (one - yv)); cellSet(i, cellGet(i) + 1) }
                     } else if (op == 8) {
-                        while (cellGet(i) < n) { scopedPtrWriteF32Le(pgx, cellGet(i) * 4, zero); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { sys.ffi.writeF32Le(pgx, cellGet(i) * 4, zero); cellSet(i, cellGet(i) + 1) }
                     } else if (op == 9) {
                         while (cellGet(i) < n) {
                             let off = cellGet(i) * 4;
-                            let v0 = scopedPtrReadF32Le(px, off);
-                            let g = scopedPtrReadF32Le(pgy, off);
+                            let v0 = sys.ffi.readF32Le(px, off);
+                            let g = sys.ffi.readF32Le(pgy, off);
                             let v = zero - v0;
                             let xc = if (v < expLo) expLo else if (v > expHi) expHi else v;
                             let kf = mathFloorF32(mathFmaF32(xc, log2e, half));
@@ -993,14 +994,14 @@ pub def cpuUnaryBwd(op: Int, x: ForeignPtr, y: ForeignPtr, gy: ForeignPtr, gx: F
                             let p6 = mathFmaF32(p5, r * r, r + one);
                             let ex = p6 * bits32ToF32((f32ToInt(kf) + 127) << 23);
                             let s = one / (one + ex);
-                            scopedPtrWriteF32Le(pgx, off, g * s * mathFmaF32(v0, one - s, one));
+                            sys.ffi.writeF32Le(pgx, off, g * s * mathFmaF32(v0, one - s, one));
                             cellSet(i, cellGet(i) + 1)
                         }
                     } else if (op == 10) {
                         while (cellGet(i) < n) {
                             let off = cellGet(i) * 4;
-                            let v = scopedPtrReadF32Le(px, off);
-                            let g = scopedPtrReadF32Le(pgy, off);
+                            let v = sys.ffi.readF32Le(px, off);
+                            let g = sys.ffi.readF32Le(pgy, off);
                             let v2 = v * v;
                             let u = gc * (v + gk * v * v2);
                             let uc = if (u < tanhNeg) tanhNeg else if (u > tanhLim) tanhLim else u;
@@ -1015,11 +1016,11 @@ pub def cpuUnaryBwd(op: Int, x: ForeignPtr, y: ForeignPtr, gy: ForeignPtr, gx: F
                             let p6 = mathFmaF32(p5, r * r, r + one);
                             let e2u = p6 * bits32ToF32((f32ToInt(kf) + 127) << 23);
                             let th = (e2u - one) / (e2u + one);
-                            scopedPtrWriteF32Le(pgx, off, g * (half * (one + th) + half * v * (one - th * th) * gc * (one + gk3 * v2)));
+                            sys.ffi.writeF32Le(pgx, off, g * (half * (one + th) + half * v * (one - th * th) * gc * (one + gk3 * v2)));
                             cellSet(i, cellGet(i) + 1)
                         }
                     } else {
-                        while (cellGet(i) < n) { let off = cellGet(i) * 4; let v = scopedPtrReadF32Le(px, off); let g = scopedPtrReadF32Le(pgy, off); scopedPtrWriteF32Le(pgx, off, if (v > zero) g else zero); cellSet(i, cellGet(i) + 1) }
+                        while (cellGet(i) < n) { let off = cellGet(i) * 4; let v = sys.ffi.readF32Le(px, off); let g = sys.ffi.readF32Le(pgy, off); sys.ffi.writeF32Le(pgx, off, if (v > zero) g else zero); cellSet(i, cellGet(i) + 1) }
                     }
                 })
             )
@@ -1044,7 +1045,7 @@ pub def cpuSliceAxisFwd(x: ForeignPtr, out: ForeignPtr, outer: Int, inDim: Int, 
                     let k = cellNew(0);
                     while (cellGet(k) < inner) {
                         let ki = cellGet(k);
-                        scopedPtrWriteF32Le(po, (dstBase + ki) * 4, scopedPtrReadF32Le(px, (srcBase + ki) * 4));
+                        sys.ffi.writeF32Le(po, (dstBase + ki) * 4, sys.ffi.readF32Le(px, (srcBase + ki) * 4));
                         cellSet(k, ki + 1)
                     };
                     cellSet(l, li + 1)
@@ -1068,7 +1069,7 @@ pub def cpuSliceInsert(x: ForeignPtr, out: ForeignPtr, outer: Int, outDim: Int, 
                     let k = cell 0;
                     while (@k < inner) {
                         let ki = @k;
-                        scopedPtrWriteF32Le(po, (dstBase + ki) * 4, scopedPtrReadF32Le(px, (srcBase + ki) * 4));
+                        sys.ffi.writeF32Le(po, (dstBase + ki) * 4, sys.ffi.readF32Le(px, (srcBase + ki) * 4));
                         k <- ki + 1
                     };
                     l <- li + 1
@@ -1093,7 +1094,7 @@ pub def cpuSliceAxisBwd(gy: ForeignPtr, gx: ForeignPtr, outer: Int, inDim: Int, 
                     let k = cellNew(0);
                     while (cellGet(k) < inner) {
                         let ki = cellGet(k);
-                        scopedPtrWriteF32Le(pgx, (dstBase + ki) * 4, scopedPtrReadF32Le(pgy, (srcBase + ki) * 4));
+                        sys.ffi.writeF32Le(pgx, (dstBase + ki) * 4, sys.ffi.readF32Le(pgy, (srcBase + ki) * 4));
                         cellSet(k, ki + 1)
                     };
                     cellSet(l, li + 1)
@@ -1118,10 +1119,10 @@ pub def cpuSumAxis(x: ForeignPtr, out: ForeignPtr, outer: Int, dim: Int, inner: 
                     cellSet(acc, zero);
                     cellSet(d, 0);
                     while (cellGet(d) < dim) {
-                        cellSet(acc, cellGet(acc) + scopedPtrReadF32Le(px, (xBase + cellGet(d)) * 4));
+                        cellSet(acc, cellGet(acc) + sys.ffi.readF32Le(px, (xBase + cellGet(d)) * 4));
                         cellSet(d, cellGet(d) + 1)
                     };
-                    scopedPtrWriteF32Le(po, oi * 4, cellGet(acc));
+                    sys.ffi.writeF32Le(po, oi * 4, cellGet(acc));
                     cellSet(o, oi + 1)
                 }
             })
@@ -1143,7 +1144,7 @@ pub def cpuSumAxis(x: ForeignPtr, out: ForeignPtr, outer: Int, dim: Int, inner: 
                         while (cellGet(k) < inner) {
                             let ki = cellGet(k);
                             let ooff = (outBase + ki) * 4;
-                            scopedPtrWriteF32Le(po, ooff, scopedPtrReadF32Le(po, ooff) + scopedPtrReadF32Le(px, (xBase + ki) * 4));
+                            sys.ffi.writeF32Le(po, ooff, sys.ffi.readF32Le(po, ooff) + sys.ffi.readF32Le(px, (xBase + ki) * 4));
                             cellSet(k, ki + 1)
                         };
                         cellSet(d, cellGet(d) + 1)
@@ -1163,11 +1164,11 @@ pub def cpuSumAxisBwd(gy: ForeignPtr, gx: ForeignPtr, outer: Int, dim: Int, inne
             if (inner == 1) {
                 while (cellGet(o) < outer) {
                     let oi = cellGet(o);
-                    let g = scopedPtrReadF32Le(pgy, oi * 4);
+                    let g = sys.ffi.readF32Le(pgy, oi * 4);
                     let dstBase = oi * dim;
                     cellSet(d, 0);
                     while (cellGet(d) < dim) {
-                        scopedPtrWriteF32Le(pgx, (dstBase + cellGet(d)) * 4, g);
+                        sys.ffi.writeF32Le(pgx, (dstBase + cellGet(d)) * 4, g);
                         cellSet(d, cellGet(d) + 1)
                     };
                     cellSet(o, oi + 1)
@@ -1184,7 +1185,7 @@ pub def cpuSumAxisBwd(gy: ForeignPtr, gx: ForeignPtr, outer: Int, dim: Int, inne
                         cellSet(k, 0);
                         while (cellGet(k) < inner) {
                             let ki = cellGet(k);
-                            scopedPtrWriteF32Le(pgx, (dstBase + ki) * 4, scopedPtrReadF32Le(pgy, (srcBase + ki) * 4));
+                            sys.ffi.writeF32Le(pgx, (dstBase + ki) * 4, sys.ffi.readF32Le(pgy, (srcBase + ki) * 4));
                             cellSet(k, ki + 1)
                         };
                         cellSet(d, cellGet(d) + 1)
@@ -1207,7 +1208,7 @@ pub def cpuMaxAxis(x: ForeignPtr, out: ForeignPtr, outer: Int, dim: Int, inner: 
                 let k0 = cellNew(0);
                 while (cellGet(k0) < inner) {
                     let ki = cellGet(k0);
-                    scopedPtrWriteF32Le(po, (outBase + ki) * 4, scopedPtrReadF32Le(px, (x0Base + ki) * 4));
+                    sys.ffi.writeF32Le(po, (outBase + ki) * 4, sys.ffi.readF32Le(px, (x0Base + ki) * 4));
                     cellSet(k0, ki + 1)
                 };
                 let d = cellNew(1);
@@ -1217,8 +1218,8 @@ pub def cpuMaxAxis(x: ForeignPtr, out: ForeignPtr, outer: Int, dim: Int, inner: 
                     while (cellGet(k) < inner) {
                         let ki = cellGet(k);
                         let ooff = (outBase + ki) * 4;
-                        let v = scopedPtrReadF32Le(px, (xBase + ki) * 4);
-                        if (v > scopedPtrReadF32Le(po, ooff)) scopedPtrWriteF32Le(po, ooff, v) else ();
+                        let v = sys.ffi.readF32Le(px, (xBase + ki) * 4);
+                        if (v > sys.ffi.readF32Le(po, ooff)) sys.ffi.writeF32Le(po, ooff, v) else ();
                         cellSet(k, ki + 1)
                     };
                     cellSet(d, cellGet(d) + 1)
@@ -1242,19 +1243,19 @@ pub def cpuMaxAxisBwd(x: ForeignPtr, gy: ForeignPtr, gx: ForeignPtr, outer: Int,
                     while (cellGet(k) < inner) {
                         let ki = cellGet(k);
                         let bestD = cellNew(0);
-                        let bestV = cellNew(scopedPtrReadF32Le(px, ((oi * dim) * inner + ki) * 4));
+                        let bestV = cellNew(sys.ffi.readF32Le(px, ((oi * dim) * inner + ki) * 4));
                         let d = cellNew(1);
                         while (cellGet(d) < dim) {
                             let di = cellGet(d);
-                            let v = scopedPtrReadF32Le(px, ((oi * dim + di) * inner + ki) * 4);
+                            let v = sys.ffi.readF32Le(px, ((oi * dim + di) * inner + ki) * 4);
                             if (v > cellGet(bestV)) {
                                 cellSet(bestV, v);
                                 cellSet(bestD, di)
                             } else ();
                             cellSet(d, di + 1)
                         };
-                        let gVal = scopedPtrReadF32Le(pgy, (outBase + ki) * 4);
-                        scopedPtrWriteF32Le(pgx, ((oi * dim + cellGet(bestD)) * inner + ki) * 4, gVal);
+                        let gVal = sys.ffi.readF32Le(pgy, (outBase + ki) * 4);
+                        sys.ffi.writeF32Le(pgx, ((oi * dim + cellGet(bestD)) * inner + ki) * 4, gVal);
                         cellSet(k, ki + 1)
                     };
                     cellSet(o, oi + 1)
@@ -1269,7 +1270,7 @@ pub def cpuSumAll(x: ForeignPtr, n: Int): Float =
         let acc = cellNew(0.0);
         let i = cellNew(0);
         while (cellGet(i) < n) {
-            cellSet(acc, cellGet(acc) + f32ToFloat(scopedPtrReadF32Le(px, cellGet(i) * 4)));
+            cellSet(acc, cellGet(acc) + f32ToFloat(sys.ffi.readF32Le(px, cellGet(i) * 4)));
             cellSet(i, cellGet(i) + 1)
         };
         cellGet(acc)
@@ -1280,7 +1281,7 @@ pub def cpuSumSq(x: ForeignPtr, n: Int): Float =
         let acc = cellNew(0.0);
         let i = cellNew(0);
         while (cellGet(i) < n) {
-            let v = f32ToFloat(scopedPtrReadF32Le(px, cellGet(i) * 4));
+            let v = f32ToFloat(sys.ffi.readF32Le(px, cellGet(i) * 4));
             cellSet(acc, cellGet(acc) + v * v);
             cellSet(i, cellGet(i) + 1)
         };
@@ -1303,7 +1304,7 @@ pub def cpuRmsNormFwd(x: ForeignPtr, w: ForeignPtr, out: ForeignPtr, rows: Int, 
                     cellSet(ss, zero);
                     cellSet(c, 0);
                     while (cellGet(c) < dim) {
-                        let v = scopedPtrReadF32Le(px, (base + cellGet(c)) * 4);
+                        let v = sys.ffi.readF32Le(px, (base + cellGet(c)) * 4);
                         cellSet(ss, mathFmaF32(v, v, cellGet(ss)));
                         cellSet(c, cellGet(c) + 1)
                     };
@@ -1312,7 +1313,7 @@ pub def cpuRmsNormFwd(x: ForeignPtr, w: ForeignPtr, out: ForeignPtr, rows: Int, 
                     while (cellGet(c) < dim) {
                         let ci = cellGet(c);
                         let off = (base + ci) * 4;
-                        scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(px, off) * invRms * scopedPtrReadF32Le(pw, ci * 4));
+                        sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(px, off) * invRms * sys.ffi.readF32Le(pw, ci * 4));
                         cellSet(c, ci + 1)
                     };
                     cellSet(r, cellGet(r) + 1)
@@ -1346,7 +1347,7 @@ pub def cpuRmsNormBwdEx(
                                 ss <- zero;
                                 c <- 0;
                                 while (@c < dim) {
-                                    let v = scopedPtrReadF32Le(px, (base + @c) * 4);
+                                    let v = sys.ffi.readF32Le(px, (base + @c) * 4);
                                     ss <- mathFmaF32(v, v, @ss);
                                     c <- @c + 1
                                 };
@@ -1356,14 +1357,14 @@ pub def cpuRmsNormBwdEx(
                                 while (@c < dim) {
                                     let ci = @c;
                                     let off = (base + ci) * 4;
-                                    let xv = scopedPtrReadF32Le(px, off);
-                                    let gv = scopedPtrReadF32Le(pgy, off);
+                                    let xv = sys.ffi.readF32Le(px, off);
+                                    let gv = sys.ffi.readF32Le(pgy, off);
                                     let gxv = gv * xv;
                                     if (needW) {
-                                        scopedPtrWriteF32Le(pgw, ci * 4, mathFmaF32(gxv, invRms, scopedPtrReadF32Le(pgw, ci * 4)))
+                                        sys.ffi.writeF32Le(pgw, ci * 4, mathFmaF32(gxv, invRms, sys.ffi.readF32Le(pgw, ci * 4)))
                                     } else ();
                                     if (needX) {
-                                        let wv = scopedPtrReadF32Le(pw, ci * 4);
+                                        let wv = sys.ffi.readF32Le(pw, ci * 4);
                                         dot <- mathFmaF32(gxv, wv, @dot)
                                     } else ();
                                     c <- ci + 1
@@ -1374,10 +1375,10 @@ pub def cpuRmsNormBwdEx(
                                     while (@c < dim) {
                                         let ci = @c;
                                         let off = (base + ci) * 4;
-                                        let xv = scopedPtrReadF32Le(px, off);
-                                        let wv = scopedPtrReadF32Le(pw, ci * 4);
-                                        let gv = scopedPtrReadF32Le(pgy, off);
-                                        scopedPtrWriteF32Le(pgx, off, gv * wv * invRms - xv * coeff);
+                                        let xv = sys.ffi.readF32Le(px, off);
+                                        let wv = sys.ffi.readF32Le(pw, ci * 4);
+                                        let gv = sys.ffi.readF32Le(pgy, off);
+                                        sys.ffi.writeF32Le(pgx, off, gv * wv * invRms - xv * coeff);
                                         c <- ci + 1
                                     }
                                 } else ();
@@ -1409,14 +1410,14 @@ pub def cpuLayerNormFwd(x: ForeignPtr, w: ForeignPtr, b: ForeignPtr, out: Foreig
                         cellSet(mean, 0.0);
                         cellSet(c, 0);
                         while (cellGet(c) < dim) {
-                            cellSet(mean, cellGet(mean) + f32ToFloat(scopedPtrReadF32Le(px, (base + cellGet(c)) * 4)));
+                            cellSet(mean, cellGet(mean) + f32ToFloat(sys.ffi.readF32Le(px, (base + cellGet(c)) * 4)));
                             cellSet(c, cellGet(c) + 1)
                         };
                         let mu = cellGet(mean) / dimF;
                         cellSet(varAcc, 0.0);
                         cellSet(c, 0);
                         while (cellGet(c) < dim) {
-                            let d = f32ToFloat(scopedPtrReadF32Le(px, (base + cellGet(c)) * 4)) - mu;
+                            let d = f32ToFloat(sys.ffi.readF32Le(px, (base + cellGet(c)) * 4)) - mu;
                             cellSet(varAcc, cellGet(varAcc) + d * d);
                             cellSet(c, cellGet(c) + 1)
                         };
@@ -1426,8 +1427,8 @@ pub def cpuLayerNormFwd(x: ForeignPtr, w: ForeignPtr, b: ForeignPtr, out: Foreig
                         while (cellGet(c) < dim) {
                             let ci = cellGet(c);
                             let off = (base + ci) * 4;
-                            let xh = (scopedPtrReadF32Le(px, off) - mu32) * invStd;
-                            scopedPtrWriteF32Le(po, off, xh * scopedPtrReadF32Le(pw, ci * 4) + scopedPtrReadF32Le(pb, ci * 4));
+                            let xh = (sys.ffi.readF32Le(px, off) - mu32) * invStd;
+                            sys.ffi.writeF32Le(po, off, xh * sys.ffi.readF32Le(pw, ci * 4) + sys.ffi.readF32Le(pb, ci * 4));
                             cellSet(c, ci + 1)
                         };
                         cellSet(r, cellGet(r) + 1)
@@ -1465,14 +1466,14 @@ pub def cpuLayerNormBwdEx(
                                     mean <- 0.0;
                                     c <- 0;
                                     while (@c < dim) {
-                                        mean <- @mean + f32ToFloat(scopedPtrReadF32Le(px, (base + @c) * 4));
+                                        mean <- @mean + f32ToFloat(sys.ffi.readF32Le(px, (base + @c) * 4));
                                         c <- @c + 1
                                     };
                                     let mu = @mean / dimF;
                                     varAcc <- 0.0;
                                     c <- 0;
                                     while (@c < dim) {
-                                        let d = f32ToFloat(scopedPtrReadF32Le(px, (base + @c) * 4)) - mu;
+                                        let d = f32ToFloat(sys.ffi.readF32Le(px, (base + @c) * 4)) - mu;
                                         varAcc <- @varAcc + d * d;
                                         c <- @c + 1
                                     };
@@ -1484,12 +1485,12 @@ pub def cpuLayerNormBwdEx(
                                     while (@c < dim) {
                                         let ci = @c;
                                         let off = (base + ci) * 4;
-                                        let gv = scopedPtrReadF32Le(pgy, off);
-                                        let xh = (scopedPtrReadF32Le(px, off) - mu32) * invStd;
-                                        if (needW) scopedPtrWriteF32Le(pgw, ci * 4, scopedPtrReadF32Le(pgw, ci * 4) + gv * xh) else ();
-                                        if (needB) scopedPtrWriteF32Le(pgb, ci * 4, scopedPtrReadF32Le(pgb, ci * 4) + gv) else ();
+                                        let gv = sys.ffi.readF32Le(pgy, off);
+                                        let xh = (sys.ffi.readF32Le(px, off) - mu32) * invStd;
+                                        if (needW) sys.ffi.writeF32Le(pgw, ci * 4, sys.ffi.readF32Le(pgw, ci * 4) + gv * xh) else ();
+                                        if (needB) sys.ffi.writeF32Le(pgb, ci * 4, sys.ffi.readF32Le(pgb, ci * 4) + gv) else ();
                                         if (needX) {
-                                            let dxh = gv * scopedPtrReadF32Le(pw, ci * 4);
+                                            let dxh = gv * sys.ffi.readF32Le(pw, ci * 4);
                                             s1 <- @s1 + f32ToFloat(dxh);
                                             s2 <- @s2 + f32ToFloat(dxh * xh)
                                         } else ();
@@ -1502,9 +1503,9 @@ pub def cpuLayerNormBwdEx(
                                         while (@c < dim) {
                                             let ci = @c;
                                             let off = (base + ci) * 4;
-                                            let xh = (scopedPtrReadF32Le(px, off) - mu32) * invStd;
-                                            let dxh = scopedPtrReadF32Le(pgy, off) * scopedPtrReadF32Le(pw, ci * 4);
-                                            scopedPtrWriteF32Le(pgx, off, invStd * (dxh - invD * (s1f + xh * s2f)));
+                                            let xh = (sys.ffi.readF32Le(px, off) - mu32) * invStd;
+                                            let dxh = sys.ffi.readF32Le(pgy, off) * sys.ffi.readF32Le(pw, ci * 4);
+                                            sys.ffi.writeF32Le(pgx, off, invStd * (dxh - invD * (s1f + xh * s2f)));
                                             c <- ci + 1
                                         }
                                     } else ();
@@ -1532,7 +1533,7 @@ pub def cpuL2NormLastFwd(x: ForeignPtr, out: ForeignPtr, rows: Int, dim: Int, ep
                 let ss = cellNew(0.0);
                 let c = cellNew(0);
                 while (cellGet(c) < dim) {
-                    let v = f32ToFloat(scopedPtrReadF32Le(px, (base + cellGet(c)) * 4));
+                    let v = f32ToFloat(sys.ffi.readF32Le(px, (base + cellGet(c)) * 4));
                     cellSet(ss, cellGet(ss) + v * v);
                     cellSet(c, cellGet(c) + 1)
                 };
@@ -1541,7 +1542,7 @@ pub def cpuL2NormLastFwd(x: ForeignPtr, out: ForeignPtr, rows: Int, dim: Int, ep
                 let c2 = cellNew(0);
                 while (cellGet(c2) < dim) {
                     let off = (base + cellGet(c2)) * 4;
-                    scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(px, off) * inv);
+                    sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(px, off) * inv);
                     cellSet(c2, cellGet(c2) + 1)
                 };
                 cellSet(r, cellGet(r) + 1)
@@ -1563,8 +1564,8 @@ pub def cpuL2NormLastBwd(x: ForeignPtr, gy: ForeignPtr, gx: ForeignPtr, rows: In
                     let c = cellNew(0);
                     while (cellGet(c) < dim) {
                         let off = (base + cellGet(c)) * 4;
-                        let xv = f32ToFloat(scopedPtrReadF32Le(px, off));
-                        let gv = f32ToFloat(scopedPtrReadF32Le(pgy, off));
+                        let xv = f32ToFloat(sys.ffi.readF32Le(px, off));
+                        let gv = f32ToFloat(sys.ffi.readF32Le(pgy, off));
                         cellSet(ss, cellGet(ss) + xv * xv);
                         cellSet(dot, cellGet(dot) + xv * gv);
                         cellSet(c, cellGet(c) + 1)
@@ -1575,9 +1576,9 @@ pub def cpuL2NormLastBwd(x: ForeignPtr, gy: ForeignPtr, gx: ForeignPtr, rows: In
                     let c2 = cellNew(0);
                     while (cellGet(c2) < dim) {
                         let off = (base + cellGet(c2)) * 4;
-                        let xv = scopedPtrReadF32Le(px, off);
-                        let gv = scopedPtrReadF32Le(pgy, off);
-                        scopedPtrWriteF32Le(pgx, off, gv * inv - xv * coeff);
+                        let xv = sys.ffi.readF32Le(px, off);
+                        let gv = sys.ffi.readF32Le(pgy, off);
+                        sys.ffi.writeF32Le(pgx, off, gv * inv - xv * coeff);
                         cellSet(c2, cellGet(c2) + 1)
                     };
                     cellSet(r, cellGet(r) + 1)
@@ -1599,10 +1600,10 @@ pub def cpuSoftmaxFwd(x: ForeignPtr, out: ForeignPtr, rows: Int, cols: Int): Voi
             let c = cellNew(0);
             while (cellGet(r) < rows) {
                 let base = cellGet(r) * cols;
-                cellSet(mx, scopedPtrReadF32Le(px, base * 4));
+                cellSet(mx, sys.ffi.readF32Le(px, base * 4));
                 cellSet(c, 1);
                 while (cellGet(c) < cols) {
-                    let v = scopedPtrReadF32Le(px, (base + cellGet(c)) * 4);
+                    let v = sys.ffi.readF32Le(px, (base + cellGet(c)) * 4);
                     if (v > cellGet(mx)) cellSet(mx, v) else ();
                     cellSet(c, cellGet(c) + 1)
                 };
@@ -1611,8 +1612,8 @@ pub def cpuSoftmaxFwd(x: ForeignPtr, out: ForeignPtr, rows: Int, cols: Int): Voi
                 cellSet(c, 0);
                 while (cellGet(c) < cols) {
                     let off = (base + cellGet(c)) * 4;
-                    let e = mathExpF32(scopedPtrReadF32Le(px, off) - m);
-                    scopedPtrWriteF32Le(po, off, e);
+                    let e = mathExpF32(sys.ffi.readF32Le(px, off) - m);
+                    sys.ffi.writeF32Le(po, off, e);
                     cellSet(sum, cellGet(sum) + f32ToFloat(e));
                     cellSet(c, cellGet(c) + 1)
                 };
@@ -1620,7 +1621,7 @@ pub def cpuSoftmaxFwd(x: ForeignPtr, out: ForeignPtr, rows: Int, cols: Int): Voi
                 cellSet(c, 0);
                 while (cellGet(c) < cols) {
                     let off = (base + cellGet(c)) * 4;
-                    scopedPtrWriteF32Le(po, off, scopedPtrReadF32Le(po, off) * inv);
+                    sys.ffi.writeF32Le(po, off, sys.ffi.readF32Le(po, off) * inv);
                     cellSet(c, cellGet(c) + 1)
                 };
                 cellSet(r, cellGet(r) + 1)
@@ -1641,14 +1642,14 @@ pub def cpuSoftmaxBwd(y: ForeignPtr, gy: ForeignPtr, gx: ForeignPtr, rows: Int, 
                     cellSet(c, 0);
                     while (cellGet(c) < cols) {
                         let off = (base + cellGet(c)) * 4;
-                        cellSet(dot, cellGet(dot) + f32ToFloat(scopedPtrReadF32Le(py, off)) * f32ToFloat(scopedPtrReadF32Le(pgy, off)));
+                        cellSet(dot, cellGet(dot) + f32ToFloat(sys.ffi.readF32Le(py, off)) * f32ToFloat(sys.ffi.readF32Le(pgy, off)));
                         cellSet(c, cellGet(c) + 1)
                     };
                     let d = floatToF32(cellGet(dot));
                     cellSet(c, 0);
                     while (cellGet(c) < cols) {
                         let off = (base + cellGet(c)) * 4;
-                        scopedPtrWriteF32Le(pgx, off, scopedPtrReadF32Le(py, off) * (scopedPtrReadF32Le(pgy, off) - d));
+                        sys.ffi.writeF32Le(pgx, off, sys.ffi.readF32Le(py, off) * (sys.ffi.readF32Le(pgy, off) - d));
                         cellSet(c, cellGet(c) + 1)
                     };
                     cellSet(r, cellGet(r) + 1)
@@ -1663,10 +1664,10 @@ pub def cpuLogSumExpFwd(x: ForeignPtr, out: ForeignPtr, rows: Int, cols: Int): V
             let r = cellNew(0);
             while (cellGet(r) < rows) {
                 let base = cellGet(r) * cols;
-                let mx = cellNew(scopedPtrReadF32Le(px, base * 4));
+                let mx = cellNew(sys.ffi.readF32Le(px, base * 4));
                 let c = cellNew(1);
                 while (cellGet(c) < cols) {
-                    let v = scopedPtrReadF32Le(px, (base + cellGet(c)) * 4);
+                    let v = sys.ffi.readF32Le(px, (base + cellGet(c)) * 4);
                     if (v > cellGet(mx)) cellSet(mx, v) else ();
                     cellSet(c, cellGet(c) + 1)
                 };
@@ -1674,11 +1675,11 @@ pub def cpuLogSumExpFwd(x: ForeignPtr, out: ForeignPtr, rows: Int, cols: Int): V
                 let sum = cellNew(0.0);
                 let c2 = cellNew(0);
                 while (cellGet(c2) < cols) {
-                    let e = mathExpF32(scopedPtrReadF32Le(px, (base + cellGet(c2)) * 4) - m);
+                    let e = mathExpF32(sys.ffi.readF32Le(px, (base + cellGet(c2)) * 4) - m);
                     cellSet(sum, cellGet(sum) + f32ToFloat(e));
                     cellSet(c2, cellGet(c2) + 1)
                 };
-                scopedPtrWriteF32Le(po, cellGet(r) * 4, m + mathLogF32(floatToF32(cellGet(sum))));
+                sys.ffi.writeF32Le(po, cellGet(r) * 4, m + mathLogF32(floatToF32(cellGet(sum))));
                 cellSet(r, cellGet(r) + 1)
             }
         })
@@ -1692,12 +1693,12 @@ pub def cpuLogSumExpBwd(x: ForeignPtr, lse: ForeignPtr, gy: ForeignPtr, gx: Fore
                     let r = cellNew(0);
                     while (cellGet(r) < rows) {
                         let base = cellGet(r) * cols;
-                        let lr = scopedPtrReadF32Le(pl, cellGet(r) * 4);
-                        let g = scopedPtrReadF32Le(pgy, cellGet(r) * 4);
+                        let lr = sys.ffi.readF32Le(pl, cellGet(r) * 4);
+                        let g = sys.ffi.readF32Le(pgy, cellGet(r) * 4);
                         let c = cellNew(0);
                         while (cellGet(c) < cols) {
                             let off = (base + cellGet(c)) * 4;
-                            scopedPtrWriteF32Le(pgx, off, g * mathExpF32(scopedPtrReadF32Le(px, off) - lr));
+                            sys.ffi.writeF32Le(pgx, off, g * mathExpF32(sys.ffi.readF32Le(px, off) - lr));
                             cellSet(c, cellGet(c) + 1)
                         };
                         cellSet(r, cellGet(r) + 1)
@@ -1717,13 +1718,13 @@ pub def cpuCrossEntropyFwd(logits: ForeignPtr, targets: ForeignPtr, lseOut: Fore
                 let r = cellNew(0);
                 while (cellGet(r) < rows) {
                     let ri = cellGet(r);
-                    let tgt = scopedPtrReadI32Le(pt, ri * 4);
+                    let tgt = sys.ffi.readI32Le(pt, ri * 4);
                     if (tgt != ignoreIdx && tgt >= 0 && tgt < vocab) {
                         let base = ri * vocab;
-                        let mx = cellNew(scopedPtrReadF32Le(px, base * 4));
+                        let mx = cellNew(sys.ffi.readF32Le(px, base * 4));
                         let c = cellNew(1);
                         while (cellGet(c) < vocab) {
-                            let v = scopedPtrReadF32Le(px, (base + cellGet(c)) * 4);
+                            let v = sys.ffi.readF32Le(px, (base + cellGet(c)) * 4);
                             if (v > cellGet(mx)) cellSet(mx, v) else ();
                             cellSet(c, cellGet(c) + 1)
                         };
@@ -1731,17 +1732,17 @@ pub def cpuCrossEntropyFwd(logits: ForeignPtr, targets: ForeignPtr, lseOut: Fore
                         let sum = cellNew(0.0);
                         let c2 = cellNew(0);
                         while (cellGet(c2) < vocab) {
-                            let e = mathExpF32(scopedPtrReadF32Le(px, (base + cellGet(c2)) * 4) - m);
+                            let e = mathExpF32(sys.ffi.readF32Le(px, (base + cellGet(c2)) * 4) - m);
                             cellSet(sum, cellGet(sum) + f32ToFloat(e));
                             cellSet(c2, cellGet(c2) + 1)
                         };
                         let lse = m + mathLogF32(floatToF32(cellGet(sum)));
-                        scopedPtrWriteF32Le(pl, ri * 4, lse);
-                        let xt = scopedPtrReadF32Le(px, (base + tgt) * 4);
+                        sys.ffi.writeF32Le(pl, ri * 4, lse);
+                        let xt = sys.ffi.readF32Le(px, (base + tgt) * 4);
                         cellSet(loss, cellGet(loss) + f32ToFloat(lse - xt));
                         cellSet(valid, cellGet(valid) + 1)
                     } else {
-                        scopedPtrWriteF32Le(pl, ri * 4, zero)
+                        sys.ffi.writeF32Le(pl, ri * 4, zero)
                     };
                     cellSet(r, ri + 1)
                 };
@@ -1765,24 +1766,24 @@ pub def cpuCrossEntropyBwd(logits: ForeignPtr, lse: ForeignPtr, targets: Foreign
                         while (cellGet(r) < rows) {
                             let ri = cellGet(r);
                             let base = ri * vocab;
-                            let tgt = scopedPtrReadI32Le(pt, ri * 4);
+                            let tgt = sys.ffi.readI32Le(pt, ri * 4);
                             if (tgt == ignoreIdx || tgt < 0 || tgt >= vocab) {
                                 let c = cellNew(0);
                                 while (cellGet(c) < vocab) {
-                                    scopedPtrWriteF32Le(pg, (base + cellGet(c)) * 4, zero);
+                                    sys.ffi.writeF32Le(pg, (base + cellGet(c)) * 4, zero);
                                     cellSet(c, cellGet(c) + 1)
                                 }
                             } else {
-                                let lr = scopedPtrReadF32Le(pl, ri * 4);
+                                let lr = sys.ffi.readF32Le(pl, ri * 4);
                                 let c = cellNew(0);
                                 while (cellGet(c) < vocab) {
                                     let off = (base + cellGet(c)) * 4;
-                                    let p = mathExpF32(scopedPtrReadF32Le(px, off) - lr);
-                                    scopedPtrWriteF32Le(pg, off, p * sc);
+                                    let p = mathExpF32(sys.ffi.readF32Le(px, off) - lr);
+                                    sys.ffi.writeF32Le(pg, off, p * sc);
                                     cellSet(c, cellGet(c) + 1)
                                 };
                                 let toff = (base + tgt) * 4;
-                                scopedPtrWriteF32Le(pg, toff, scopedPtrReadF32Le(pg, toff) - sc)
+                                sys.ffi.writeF32Le(pg, toff, sys.ffi.readF32Le(pg, toff) - sc)
                             };
                             cellSet(r, ri + 1)
                         }
@@ -1798,13 +1799,13 @@ pub def cpuEmbeddingFwd(table: ForeignPtr, ids: ForeignPtr, out: ForeignPtr, nId
             withForeignPtr(out, (po) -> {
                 let i = cellNew(0);
                 while (cellGet(i) < nIds) {
-                    let id = scopedPtrReadI32Le(pi, cellGet(i) * 4);
+                    let id = sys.ffi.readI32Le(pi, cellGet(i) * 4);
                     let srcBase = id * dim;
                     let dstBase = cellGet(i) * dim;
                     let c = cellNew(0);
                     while (cellGet(c) < dim) {
                         let ci = cellGet(c);
-                        scopedPtrWriteF32Le(po, (dstBase + ci) * 4, scopedPtrReadF32Le(pt, (srcBase + ci) * 4));
+                        sys.ffi.writeF32Le(po, (dstBase + ci) * 4, sys.ffi.readF32Le(pt, (srcBase + ci) * 4));
                         cellSet(c, ci + 1)
                     };
                     cellSet(i, cellGet(i) + 1)
@@ -1820,7 +1821,7 @@ pub def cpuEmbeddingBwd(ids: ForeignPtr, gy: ForeignPtr, gTable: ForeignPtr, nId
             withForeignPtr(gTable, (pgt) -> {
                 let i = cellNew(0);
                 while (cellGet(i) < nIds) {
-                    let id = scopedPtrReadI32Le(pi, cellGet(i) * 4);
+                    let id = sys.ffi.readI32Le(pi, cellGet(i) * 4);
                     if (id >= 0 && id < vocab) {
                         let srcBase = cellGet(i) * dim;
                         let dstBase = id * dim;
@@ -1828,8 +1829,8 @@ pub def cpuEmbeddingBwd(ids: ForeignPtr, gy: ForeignPtr, gTable: ForeignPtr, nId
                         while (cellGet(c) < dim) {
                             let ci = cellGet(c);
                             let doff = (dstBase + ci) * 4;
-                            let cur = scopedPtrReadF32Le(pgt, doff);
-                            scopedPtrWriteF32Le(pgt, doff, cur + scopedPtrReadF32Le(pgy, (srcBase + ci) * 4));
+                            let cur = sys.ffi.readF32Le(pgt, doff);
+                            sys.ffi.writeF32Le(pgt, doff, cur + sys.ffi.readF32Le(pgy, (srcBase + ci) * 4));
                             cellSet(c, ci + 1)
                         }
                     } else ();
@@ -1863,14 +1864,14 @@ pub def cpuRope(x: ForeignPtr, out: ForeignPtr, batch: Int, seq: Int, heads: Int
                             let sn = mathSinF32(ang);
                             let off0 = (base + ii) * 4;
                             let off1 = (base + half + ii) * 4;
-                            let v0 = scopedPtrReadF32Le(px, off0);
-                            let v1 = scopedPtrReadF32Le(px, off1);
+                            let v0 = sys.ffi.readF32Le(px, off0);
+                            let v1 = sys.ffi.readF32Le(px, off1);
                             if (isBwd) {
-                                scopedPtrWriteF32Le(po, off0, v0 * cs + v1 * sn);
-                                scopedPtrWriteF32Le(po, off1, v1 * cs - v0 * sn)
+                                sys.ffi.writeF32Le(po, off0, v0 * cs + v1 * sn);
+                                sys.ffi.writeF32Le(po, off1, v1 * cs - v0 * sn)
                             } else {
-                                scopedPtrWriteF32Le(po, off0, v0 * cs - v1 * sn);
-                                scopedPtrWriteF32Le(po, off1, v0 * sn + v1 * cs)
+                                sys.ffi.writeF32Le(po, off0, v0 * cs - v1 * sn);
+                                sys.ffi.writeF32Le(po, off1, v0 * sn + v1 * cs)
                             };
                             cellSet(i, ii + 1)
                         };
@@ -1892,7 +1893,7 @@ pub def cpuTranspose2d(x: ForeignPtr, out: ForeignPtr, rows: Int, cols: Int): Vo
                 let c = cellNew(0);
                 while (cellGet(c) < cols) {
                     let ci = cellGet(c);
-                    scopedPtrWriteF32Le(po, (ci * rows + ri) * 4, scopedPtrReadF32Le(px, (ri * cols + ci) * 4));
+                    sys.ffi.writeF32Le(po, (ci * rows + ri) * 4, sys.ffi.readF32Le(px, (ri * cols + ci) * 4));
                     cellSet(c, ci + 1)
                 };
                 cellSet(r, ri + 1)
@@ -1914,7 +1915,7 @@ pub def cpuTranspose0213(x: ForeignPtr, out: ForeignPtr, d0: Int, d1: Int, d2: I
                         let i3 = cellNew(0);
                         while (cellGet(i3) < d3) {
                             let k = cellGet(i3);
-                            scopedPtrWriteF32Le(po, (dstBase + k) * 4, scopedPtrReadF32Le(px, (srcBase + k) * 4));
+                            sys.ffi.writeF32Le(po, (dstBase + k) * 4, sys.ffi.readF32Le(px, (srcBase + k) * 4));
                             cellSet(i3, k + 1)
                         };
                         cellSet(i2, cellGet(i2) + 1)
@@ -1937,7 +1938,7 @@ pub def cpuCausalMaskAdd(scores: ForeignPtr, bh: Int, seq: Int): Void =
                 let j = cellNew(cellGet(i) + 1);
                 while (cellGet(j) < seq) {
                     let off = (base + cellGet(i) * seq + cellGet(j)) * 4;
-                    scopedPtrWriteF32Le(ps, off, scopedPtrReadF32Le(ps, off) + negInf);
+                    sys.ffi.writeF32Le(ps, off, sys.ffi.readF32Le(ps, off) + negInf);
                     cellSet(j, cellGet(j) + 1)
                 };
                 cellSet(i, cellGet(i) + 1)
@@ -1968,9 +1969,9 @@ pub def cpuRandn(dst: ForeignPtr, n: Int, seed: Int64, std: Float): Void =
             let r = mathSqrtF32(negTwo * mathLogF32(u1));
             let phi = twoPi * u2;
             let idx = cellGet(i);
-            scopedPtrWriteF32Le(pd, idx * 4, r * mathCosF32(phi) * std32);
+            sys.ffi.writeF32Le(pd, idx * 4, r * mathCosF32(phi) * std32);
             if (idx + 1 < n) {
-                scopedPtrWriteF32Le(pd, (idx + 1) * 4, r * mathSinF32(phi) * std32)
+                sys.ffi.writeF32Le(pd, (idx + 1) * 4, r * mathSinF32(phi) * std32)
             } else ();
             cellSet(i, idx + 2)
         }
@@ -1995,14 +1996,14 @@ pub def cpuAdamwStep(
                                 let i = cellNew(0);
                                 while (cellGet(i) < n) {
                                     let off = cellGet(i) * 4;
-                                    let gi = scopedPtrReadF32Le(pg, off);
-                                    let mi = b1 * scopedPtrReadF32Le(pm, off) + omb1 * gi;
-                                    let vi = b2 * scopedPtrReadF32Le(pv, off) + omb2 * gi * gi;
-                                    scopedPtrWriteF32Le(pmo, off, mi);
-                                    scopedPtrWriteF32Le(pvo, off, vi);
-                                    let pi = scopedPtrReadF32Le(pp, off);
+                                    let gi = sys.ffi.readF32Le(pg, off);
+                                    let mi = b1 * sys.ffi.readF32Le(pm, off) + omb1 * gi;
+                                    let vi = b2 * sys.ffi.readF32Le(pv, off) + omb2 * gi * gi;
+                                    sys.ffi.writeF32Le(pmo, off, mi);
+                                    sys.ffi.writeF32Le(pvo, off, vi);
+                                    let pi = sys.ffi.readF32Le(pp, off);
                                     let upd = (mi / bc1) / (mathSqrtF32(vi / bc2) + eps);
-                                    scopedPtrWriteF32Le(ppo, off, pi * decay - lr * upd);
+                                    sys.ffi.writeF32Le(ppo, off, pi * decay - lr * upd);
                                     cellSet(i, cellGet(i) + 1)
                                 }
                             })
@@ -2022,15 +2023,15 @@ def e4m3ByteToF32(b: Int): Float32 = {
     let exp = (b >> 3) & 15;
     let mant = b & 7;
     if (exp == 15 && mant == 7) {
-        withAlloca(4, (p) -> {
-            scopedPtrWriteI32Le(p, 0, sign | 2143289344);
-            scopedPtrReadF32Le(p, 0)
+        sys.ffi.withStack(4, (p) -> {
+            sys.ffi.writeI32Le(p, 0, sign | 2143289344);
+            sys.ffi.readF32Le(p, 0)
         })
     } else if (exp == 0) {
         if (mant == 0) {
-            withAlloca(4, (p) -> {
-                scopedPtrWriteI32Le(p, 0, sign);
-                scopedPtrReadF32Le(p, 0)
+            sys.ffi.withStack(4, (p) -> {
+                sys.ffi.writeI32Le(p, 0, sign);
+                sys.ffi.readF32Le(p, 0)
             })
         } else {
             let mag = intToFloat(mant) / 512.0;
@@ -2038,17 +2039,17 @@ def e4m3ByteToF32(b: Int): Float32 = {
         }
     } else {
         let bits = sign | ((exp + 120) << 23) | (mant << 20);
-        withAlloca(4, (p) -> {
-            scopedPtrWriteI32Le(p, 0, bits);
-            scopedPtrReadF32Le(p, 0)
+        sys.ffi.withStack(4, (p) -> {
+            sys.ffi.writeI32Le(p, 0, bits);
+            sys.ffi.readF32Le(p, 0)
         })
     }
 }
 
 def f32ToE4m3Byte(v: Float32): Int = {
-    let u = withAlloca(4, (p) -> {
-        scopedPtrWriteF32Le(p, 0, v);
-        scopedPtrReadI32Le(p, 0) & 4294967295
+    let u = sys.ffi.withStack(4, (p) -> {
+        sys.ffi.writeF32Le(p, 0, v);
+        sys.ffi.readI32Le(p, 0) & 4294967295
     });
     let sign = (u >> 24) & 128;
     let absU = u & 2147483647;
@@ -2086,7 +2087,7 @@ pub def cpuF32ToBf16(src: ForeignPtr, dstBf16: ForeignPtr, n: Int): Void =
             let i = cellNew(0);
             while (cellGet(i) < n) {
                 let idx = cellGet(i);
-                let bits = scopedPtrReadI32Le(ps, idx * 4) & 4294967295;
+                let bits = sys.ffi.readI32Le(ps, idx * 4) & 4294967295;
                 let absBits = bits & 2147483647;
                 let bf = if (absBits > 2139095040) {
                     ((bits >> 16) | 64) & 65535
@@ -2094,8 +2095,8 @@ pub def cpuF32ToBf16(src: ForeignPtr, dstBf16: ForeignPtr, n: Int): Void =
                     let lsb = (bits >> 16) & 1;
                     ((bits + 32767 + lsb) >> 16) & 65535
                 };
-                scopedPtrSetByte(pd, idx * 2, bf & 255);
-                scopedPtrSetByte(pd, idx * 2 + 1, (bf >> 8) & 255);
+                sys.ffi.setByte(pd, idx * 2, bf & 255);
+                sys.ffi.setByte(pd, idx * 2 + 1, (bf >> 8) & 255);
                 cellSet(i, idx + 1)
             }
         })
@@ -2107,10 +2108,10 @@ pub def cpuBf16ToF32(srcBf16: ForeignPtr, dst: ForeignPtr, n: Int): Void =
             let i = cellNew(0);
             while (cellGet(i) < n) {
                 let idx = cellGet(i);
-                let lo = scopedPtrByteAt(ps, idx * 2) & 255;
-                let hi = scopedPtrByteAt(ps, idx * 2 + 1) & 255;
+                let lo = sys.ffi.byteAt(ps, idx * 2) & 255;
+                let hi = sys.ffi.byteAt(ps, idx * 2 + 1) & 255;
                 let bf = lo | (hi << 8);
-                scopedPtrWriteI32Le(pd, idx * 4, bf << 16);
+                sys.ffi.writeI32Le(pd, idx * 4, bf << 16);
                 cellSet(i, idx + 1)
             }
         })
@@ -2124,9 +2125,9 @@ pub def cpuQuantizeFp8E4M3(src: ForeignPtr, dstFp8: ForeignPtr, dstScale: Foreig
                 let i = cellNew(0);
                 while (cellGet(i) < n) {
                     let off = cellGet(i) * 4;
-                    let bits = scopedPtrReadI32Le(ps, off) & 4294967295;
+                    let bits = sys.ffi.readI32Le(ps, off) & 4294967295;
                     if ((bits & 2139095040) != 2139095040) {
-                        let v = f32ToFloat(scopedPtrReadF32Le(ps, off));
+                        let v = f32ToFloat(sys.ffi.readF32Le(ps, off));
                         let av = if (v < 0.0) -v else v;
                         if (av > cellGet(amax)) cellSet(amax, av) else ()
                     } else ();
@@ -2135,13 +2136,13 @@ pub def cpuQuantizeFp8E4M3(src: ForeignPtr, dstFp8: ForeignPtr, dstScale: Foreig
                 let am = cellGet(amax);
                 let scRaw = if (am > 0.0) am / 448.0 else 1.0;
                 let sc = if (am > 0.0 && scRaw < 1.0e-37) 1.0e-37 else scRaw;
-                scopedPtrWriteF32Le(psc, 0, floatToF32(sc));
+                sys.ffi.writeF32Le(psc, 0, floatToF32(sc));
                 let invSc = 1.0 / sc;
                 cellSet(i, 0);
                 while (cellGet(i) < n) {
                     let idx = cellGet(i);
-                    let v = f32ToFloat(scopedPtrReadF32Le(ps, idx * 4));
-                    scopedPtrSetByte(pd, idx, f32ToE4m3Byte(floatToF32(v * invSc)));
+                    let v = f32ToFloat(sys.ffi.readF32Le(ps, idx * 4));
+                    sys.ffi.setByte(pd, idx, f32ToE4m3Byte(floatToF32(v * invSc)));
                     cellSet(i, idx + 1)
                 }
             })
@@ -2152,12 +2153,12 @@ pub def cpuDequantizeFp8E4M3(srcFp8: ForeignPtr, scaleBuf: ForeignPtr, dst: Fore
     withForeignPtr(srcFp8, (ps) ->
         withForeignPtr(scaleBuf, (psc) ->
             withForeignPtr(dst, (pd) -> {
-                let sc = scopedPtrReadF32Le(psc, 0);
+                let sc = sys.ffi.readF32Le(psc, 0);
                 let i = cellNew(0);
                 while (cellGet(i) < n) {
                     let idx = cellGet(i);
-                    let b = scopedPtrByteAt(ps, idx) & 255;
-                    scopedPtrWriteF32Le(pd, idx * 4, e4m3ByteToF32(b) * sc);
+                    let b = sys.ffi.byteAt(ps, idx) & 255;
+                    sys.ffi.writeF32Le(pd, idx * 4, e4m3ByteToF32(b) * sc);
                     cellSet(i, idx + 1)
                 }
             })

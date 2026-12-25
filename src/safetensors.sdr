@@ -1,6 +1,7 @@
 // Pure-Sidra Safetensors reader/writer + HuggingFace-compatible `StateDict`
 // auto-deriving (`Named` field paths match HF `LlamaForCausalLM` 1-to-1!).
 
+use sys.ffi
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.list.{listRev, listMap}
@@ -19,9 +20,9 @@ use tensor.tensor.{Tensor, allocTensorOn, toDevice, tensorDevice}
 extern "fopen" def c_fopen(path: String, mode: String): Option Ptr
 extern "fclose" def c_raw_fclose(fp: Ptr): Int32
 def c_fclose(fp: Ptr): Int = i32ToInt(c_raw_fclose(fp))
-extern "fwrite" def c_fwrite_buf(buf: ScopedPtr, sz: Int64, n: Int64, fp: Ptr): Int64
+extern "fwrite" def c_fwrite_buf(buf: local Ptr, sz: Int64, n: Int64, fp: Ptr): Int64
 extern "fwrite" def c_fwrite_str(buf: String, sz: Int64, n: Int64, fp: Ptr): Int64
-extern noalloc "memcpy" def c_memcpy_to_scoped(dst: ScopedPtr, src: ScopedPtr, n: Int64): Ptr
+extern noalloc "memcpy" def c_memcpy_to_scoped(dst: local Ptr, src: local Ptr, n: Int64): Ptr
 
 // ============================================================================
 // `StateDict` Concept (auto-derivable via `data T : StateDict { ... }`)
@@ -205,8 +206,8 @@ pub def (StateDict m) => saveSafetensors(path: String, model: m): Result Int Str
     match c_fopen(path, "wb") {
         None -> Err("Failed to open safetensors file for write: " + path),
         Some(fp) -> {
-            let _ = withAlloca(8, (sp) -> {
-                scopedPtrWriteI64Le(sp, intToI64(0), headerLen);
+            let _ = sys.ffi.withStack(8, (sp) -> {
+                sys.ffi.writeI64Le(sp, intToI64(0), headerLen);
                 c_fwrite_buf(sp, intToI64(1), intToI64(8), fp)
             });
             let _ = c_fwrite_str(headerJson, intToI64(1), headerLen, fp);
@@ -317,13 +318,13 @@ def advancePtr64(p: Ptr, off: Int64): Ptr = {
 }
 
 pub def (StateDict m) => loadSafetensors(path: String, template: m): Result m String = {
-    let res = withMmap(path, (mm: Mmap) -> {
+    let res = withMmap(path, (mm: local Mmap) -> {
         let mmLen = mmapLen(mm);
         if (mmLen < intToI64(8)) {
             Err("Invalid safetensors file: shorter than 8-byte header length")
         } else {
             let hlenBytes = mmapReadBytes(mm, 0, 8);
-            let hlen = bytesWithPtr(hlenBytes, (p: ScopedPtr, _n: Int) -> readI64Le(p, 0));
+            let hlen = bytesWithPtr(hlenBytes, (p: local Ptr, _n: Int) -> readI64Le(p, 0));
             if (hlen <= intToI64(0) || hlen > intToI64(104857600) || hlen > mmLen - intToI64(8)) {
                 Err("Invalid safetensors header length")
             } else {
@@ -349,7 +350,7 @@ pub def (StateDict m) => loadSafetensors(path: String, template: m): Result m St
                                                                 if (validSafetensorsSlice(dataBase64, mmLen, sOff, eOff, expectedBytes64)) {
                                                                     let t = allocTensorOn(sh, Cpu);
                                                                     let bs = mmapReadBytes(mm, i64ToInt(dataBase64 + sOff), i64ToInt(expectedBytes64));
-                                                                    bytesWithPtr(bs, (srcPtr: ScopedPtr, _n: Int) -> {
+                                                                    bytesWithPtr(bs, (srcPtr: local Ptr, _n: Int) -> {
                                                                         let _ = c_memcpy_to_scoped(t.buf, srcPtr, expectedBytes64);
                                                                         ()
                                                                     });

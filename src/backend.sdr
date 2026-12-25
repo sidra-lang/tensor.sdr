@@ -1,6 +1,7 @@
 // Multi-backend `Device` ADT and direct CBLAS `cblas_sgemm` FFI (`tensor.backend`).
 // ZERO custom C files for CPU: calls Apple Accelerate / OpenBLAS `cblas_sgemm` directly!
 
+use sys.ffi
 use std.generic
 use std.option.{Option, Some, None}
 use tensor.cpu.{cpuFill, cpuScale}
@@ -31,9 +32,9 @@ pub verified def devId(d: Device): Int
 extern noalloc "cblas_sgemm" def c_raw_cblas_sgemm(
     order: Int32, transA: Int32, transB: Int32,
     m: Int32, n: Int32, k: Int32,
-    alpha: Float32, a: ScopedPtr, lda: Int32,
-    b: ScopedPtr, ldb: Int32,
-    beta: Float32, c: ScopedPtr, ldc: Int32
+    alpha: Float32, a: local Ptr, lda: Int32,
+    b: local Ptr, ldb: Int32,
+    beta: Float32, c: local Ptr, ldc: Int32
 ): Void
 
 extern "dlopen" def c_raw_dlopen(path: String, flags: Int32): Option Ptr
@@ -42,9 +43,9 @@ extern "dlclose" def c_raw_dlclose(h: Ptr): Int32
 def c_cblas_sgemm(
     order: Int, transA: Int, transB: Int,
     m: Int, n: Int, k: Int,
-    alpha: Float32, a: ScopedPtr, lda: Int,
-    b: ScopedPtr, ldb: Int,
-    beta: Float32, c: ScopedPtr, ldc: Int
+    alpha: Float32, a: local Ptr, lda: Int,
+    b: local Ptr, ldb: Int,
+    beta: Float32, c: local Ptr, ldc: Int
 ): Void = c_raw_cblas_sgemm(
     intToI32(order), intToI32(transA), intToI32(transB),
     intToI32(m), intToI32(n), intToI32(k),
@@ -103,10 +104,10 @@ pub def bgemmCpu(
                         c_cblas_sgemm(
                             101, ta, tb, m, n, k,
                             alpha,
-                            scopedPtrOffset(pa, bi * strideA), lda,
-                            scopedPtrOffset(pb, bi * strideB), ldb,
+                            sys.ffi.offset(pa, bi * strideA), lda,
+                            sys.ffi.offset(pb, bi * strideB), ldb,
                             beta,
-                            scopedPtrOffset(pc, bi * strideC), n
+                            sys.ffi.offset(pc, bi * strideC), n
                         );
                         cellSet(i, bi + 1)
                     }

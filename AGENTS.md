@@ -30,7 +30,7 @@
 - Without the trailing barrier, back-to-back calls inside the same kernel (`k_rms_b`, `k_ln_b`, `k_sm_f`, `k_ce_fwd_loss`) let fast warps overwrite `sh[tid]` for the second reduction before slow warps read `sh[0]` from the first, causing silent data races and NaN by step 2.
 
 ### 3. Apple Metal ARM64 ABI, MSL & Unified Memory
-- `MTLSize` is 24 bytes (> 16B), so AAPCS64 passes it **indirectly by pointer** (`withAlloca(24, ...)` `ScopedPtr`), never as 3 integer register arguments to `objc_msgSend`.
+- `MTLSize` is 24 bytes (> 16B), so AAPCS64 passes it **indirectly by pointer** (`sys.ffi.withStack(24, ...)` / `local stackBytes(24)` `local Ptr`), never as 3 integer register arguments to `objc_msgSend`.
 - Metal tensors use Unified Memory (`MTLResourceStorageModeShared = 0`) with deferred `MTLCommandBuffer` batching. Any CPU read/write on a Metal tensor **must** call `syncDevice(dev)` first to commit and wait for pending GPU work.
 - In MSL shader strings, `half` is a reserved keyword (16-bit float) — never name local variables `half`.
 
