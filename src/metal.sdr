@@ -9,6 +9,7 @@
 // - `MPSMatrixMultiplication` for high-throughput GPU GEMM & Batched GEMM
 // - Runtime-compiled MSL compute shaders for elementwise ops & fused AdamW
 
+use sys.ffi
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecPush, vecClear, vecLen, vecGet}
 use std.map.{Map, mapNew, mapGet, mapInsert, mapClear}
@@ -43,11 +44,11 @@ extern "objc_msgSend" def msg2_po_opt(obj: Ptr, sel: Ptr, a: Ptr, b: Option Ptr)
 extern "objc_msgSend" def msg3_poo(obj: Ptr, sel: Ptr, a: Ptr, b: Option Ptr, c: Option Ptr): Ptr
 extern "objc_msgSend" def msg3_poo_opt(obj: Ptr, sel: Ptr, a: Ptr, b: Option Ptr, c: Option Ptr): Option Ptr
 extern noalloc "objc_msgSend" def msg3_v_pi64i64(obj: Ptr, sel: Ptr, a: Option Ptr, b: Int64, c: Int64): Void
-extern noalloc "objc_msgSend" def msg3_v_spi64i64(obj: Ptr, sel: Ptr, a: ScopedPtr, b: Int64, c: Int64): Void
+extern noalloc "objc_msgSend" def msg3_v_spi64i64(obj: Ptr, sel: Ptr, a: local Ptr, b: Int64, c: Int64): Void
 extern noalloc "objc_msgSend" def msg4_v_pppp(obj: Ptr, sel: Ptr, a: Ptr, b: Ptr, c: Ptr, d: Ptr): Void
 extern noalloc "objc_msgSend" def msg4_raw_desc(obj: Ptr, sel: Ptr, rows: Int64, cols: Int64, rowBytes: Int64, dtype: Int32): Ptr
 extern noalloc "objc_msgSend" def msg6_raw_bdesc(obj: Ptr, sel: Ptr, rows: Int64, cols: Int64, matrices: Int64, rowBytes: Int64, matBytes: Int64, dtype: Int32): Ptr
-extern noalloc "objc_msgSend" def msg2_v_spsp(obj: Ptr, sel: Ptr, a: ScopedPtr, b: ScopedPtr): Void
+extern noalloc "objc_msgSend" def msg2_v_spsp(obj: Ptr, sel: Ptr, a: local Ptr, b: local Ptr): Void
 extern noalloc "objc_msgSend" def msg8_raw_mps_mm(
     obj: Ptr, sel: Ptr,
     dev: Ptr, transL: Int32, transR: Int32,
@@ -56,15 +57,15 @@ extern noalloc "objc_msgSend" def msg8_raw_mps_mm(
 ): Ptr
 
 // Cross-platform GPU-sync-safe Metal buffer pool (`native/buf_pool.c`)
-extern noalloc "sdr_metal_pool_try_alloc" def c_mtl_pool_try_alloc(nbytes: Int, outCap: ScopedPtr, outContents: ScopedPtr): Option Ptr
+extern noalloc "sdr_metal_pool_try_alloc" def c_mtl_pool_try_alloc(nbytes: Int, outCap: local Ptr, outContents: local Ptr): Option Ptr
 extern noalloc "sdr_metal_pool_register" def c_mtl_pool_register(mtlBuf: Ptr, contents: Ptr, cap: Int, relFn: Ptr, asScratch: Int): Int
-extern noalloc "sdr_metal_pool_try_scratch" def c_mtl_pool_try_scratch(nbytes: Int, outCap: ScopedPtr): Option Ptr
+extern noalloc "sdr_metal_pool_try_scratch" def c_mtl_pool_try_scratch(nbytes: Int, outCap: local Ptr): Option Ptr
 extern noalloc "sdr_metal_pool_pin" def c_mtl_pool_pin(mtlBuf: Ptr): Void
 extern noalloc "sdr_metal_pool_unpin" def c_mtl_pool_unpin(mtlBuf: Ptr): Void
 extern noalloc "sdr_metal_pool_release" def c_mtl_pool_release(mtlBuf: Ptr): Void
 extern noalloc "sdr_metal_pool_release_ptr" def c_mtl_pool_release_ptr(): Ptr
 extern noalloc "sdr_metal_pool_clear" def c_mtl_pool_clear(): Void
-extern noalloc "sdr_metal_pool_stats" def c_mtl_pool_stats(out6: ScopedPtr): Void
+extern noalloc "sdr_metal_pool_stats" def c_mtl_pool_stats(out6: local Ptr): Void
 
 def msg4_desc(obj: Ptr, sel: Ptr, rows: Int64, cols: Int64, rowBytes: Int64, dtype: Int): Ptr =
     msg4_raw_desc(obj, sel, rows, cols, rowBytes, intToI32(dtype))
@@ -1132,14 +1133,14 @@ pub def metalBgemm(
 // ARM64 AAPCS64 passes >16B structs (`MTLSize` = 24B) indirectly by pointer!
 def dispatch1d(enc: Ptr, n: Int): Void = {
     let tg = if (n < 256) (if (n > 0) n else 1) else 256;
-    withAlloca(24, (gridSz) ->
-        withAlloca(24, (tgSz) -> {
-            scopedPtrWriteI64Le(gridSz, intToI64(0), intToI64(n));
-            scopedPtrWriteI64Le(gridSz, intToI64(8), intToI64(1));
-            scopedPtrWriteI64Le(gridSz, intToI64(16), intToI64(1));
-            scopedPtrWriteI64Le(tgSz, intToI64(0), intToI64(tg));
-            scopedPtrWriteI64Le(tgSz, intToI64(8), intToI64(1));
-            scopedPtrWriteI64Le(tgSz, intToI64(16), intToI64(1));
+    sys.ffi.withStack(24, (gridSz) ->
+        sys.ffi.withStack(24, (tgSz) -> {
+            sys.ffi.writeI64Le(gridSz, intToI64(0), intToI64(n));
+            sys.ffi.writeI64Le(gridSz, intToI64(8), intToI64(1));
+            sys.ffi.writeI64Le(gridSz, intToI64(16), intToI64(1));
+            sys.ffi.writeI64Le(tgSz, intToI64(0), intToI64(tg));
+            sys.ffi.writeI64Le(tgSz, intToI64(8), intToI64(1));
+            sys.ffi.writeI64Le(tgSz, intToI64(16), intToI64(1));
             msg2_v_spsp(enc, c_sel("dispatchThreads:threadsPerThreadgroup:"), gridSz, tgSz)
         })
     )
@@ -1151,14 +1152,14 @@ def dispatch2d(enc: Ptr, w: Int, h: Int): Void = {
     let tx = if (gw < 32) gw else 32;
     let maxTy = 256 / tx;
     let ty = if (gh < maxTy) gh else maxTy;
-    withAlloca(24, (gridSz) ->
-        withAlloca(24, (tgSz) -> {
-            scopedPtrWriteI64Le(gridSz, 0, gw);
-            scopedPtrWriteI64Le(gridSz, 8, gh);
-            scopedPtrWriteI64Le(gridSz, 16, 1);
-            scopedPtrWriteI64Le(tgSz, 0, tx);
-            scopedPtrWriteI64Le(tgSz, 8, ty);
-            scopedPtrWriteI64Le(tgSz, 16, 1);
+    sys.ffi.withStack(24, (gridSz) ->
+        sys.ffi.withStack(24, (tgSz) -> {
+            sys.ffi.writeI64Le(gridSz, 0, gw);
+            sys.ffi.writeI64Le(gridSz, 8, gh);
+            sys.ffi.writeI64Le(gridSz, 16, 1);
+            sys.ffi.writeI64Le(tgSz, 0, tx);
+            sys.ffi.writeI64Le(tgSz, 8, ty);
+            sys.ffi.writeI64Le(tgSz, 16, 1);
             msg2_v_spsp(enc, c_sel("dispatchThreads:threadsPerThreadgroup:"), gridSz, tgSz)
         })
     )
@@ -1173,41 +1174,41 @@ def dispatch3d(enc: Ptr, x: Int, y: Int, z: Int): Void = {
     let ty = if (gy < rem1) gy else rem1;
     let rem2 = 256 / (tx * ty);
     let tz = if (gz < rem2) gz else rem2;
-    withAlloca(24, (gridSz) ->
-        withAlloca(24, (tgSz) -> {
-            scopedPtrWriteI64Le(gridSz, 0, gx);
-            scopedPtrWriteI64Le(gridSz, 8, gy);
-            scopedPtrWriteI64Le(gridSz, 16, gz);
-            scopedPtrWriteI64Le(tgSz, 0, tx);
-            scopedPtrWriteI64Le(tgSz, 8, ty);
-            scopedPtrWriteI64Le(tgSz, 16, tz);
+    sys.ffi.withStack(24, (gridSz) ->
+        sys.ffi.withStack(24, (tgSz) -> {
+            sys.ffi.writeI64Le(gridSz, 0, gx);
+            sys.ffi.writeI64Le(gridSz, 8, gy);
+            sys.ffi.writeI64Le(gridSz, 16, gz);
+            sys.ffi.writeI64Le(tgSz, 0, tx);
+            sys.ffi.writeI64Le(tgSz, 8, ty);
+            sys.ffi.writeI64Le(tgSz, 16, tz);
             msg2_v_spsp(enc, c_sel("dispatchThreads:threadsPerThreadgroup:"), gridSz, tgSz)
         })
     )
 }
 
 def dispatchGroups1d(enc: Ptr, nGroups: Int, tgSize: Int): Void =
-    withAlloca(24, (gridSz) ->
-        withAlloca(24, (tgSz) -> {
-            scopedPtrWriteI64Le(gridSz, intToI64(0), intToI64(if (nGroups > 0) nGroups else 1));
-            scopedPtrWriteI64Le(gridSz, intToI64(8), intToI64(1));
-            scopedPtrWriteI64Le(gridSz, intToI64(16), intToI64(1));
-            scopedPtrWriteI64Le(tgSz, intToI64(0), intToI64(tgSize));
-            scopedPtrWriteI64Le(tgSz, intToI64(8), intToI64(1));
-            scopedPtrWriteI64Le(tgSz, intToI64(16), intToI64(1));
+    sys.ffi.withStack(24, (gridSz) ->
+        sys.ffi.withStack(24, (tgSz) -> {
+            sys.ffi.writeI64Le(gridSz, intToI64(0), intToI64(if (nGroups > 0) nGroups else 1));
+            sys.ffi.writeI64Le(gridSz, intToI64(8), intToI64(1));
+            sys.ffi.writeI64Le(gridSz, intToI64(16), intToI64(1));
+            sys.ffi.writeI64Le(tgSz, intToI64(0), intToI64(tgSize));
+            sys.ffi.writeI64Le(tgSz, intToI64(8), intToI64(1));
+            sys.ffi.writeI64Le(tgSz, intToI64(16), intToI64(1));
             msg2_v_spsp(enc, c_sel("dispatchThreadgroups:threadsPerThreadgroup:"), gridSz, tgSz)
         })
     )
 
 def dispatchGroups2d(enc: Ptr, gx: Int, gy: Int, tx: Int, ty: Int): Void =
-    withAlloca(24, (gridSz) ->
-        withAlloca(24, (tgSz) -> {
-            scopedPtrWriteI64Le(gridSz, 0, if (gx > 0) gx else 1);
-            scopedPtrWriteI64Le(gridSz, 8, if (gy > 0) gy else 1);
-            scopedPtrWriteI64Le(gridSz, 16, 1);
-            scopedPtrWriteI64Le(tgSz, 0, tx);
-            scopedPtrWriteI64Le(tgSz, 8, ty);
-            scopedPtrWriteI64Le(tgSz, 16, 1);
+    sys.ffi.withStack(24, (gridSz) ->
+        sys.ffi.withStack(24, (tgSz) -> {
+            sys.ffi.writeI64Le(gridSz, 0, if (gx > 0) gx else 1);
+            sys.ffi.writeI64Le(gridSz, 8, if (gy > 0) gy else 1);
+            sys.ffi.writeI64Le(gridSz, 16, 1);
+            sys.ffi.writeI64Le(tgSz, 0, tx);
+            sys.ffi.writeI64Le(tgSz, 8, ty);
+            sys.ffi.writeI64Le(tgSz, 16, 1);
             msg2_v_spsp(enc, c_sel("dispatchThreadgroups:threadsPerThreadgroup:"), gridSz, tgSz)
         })
     )
@@ -1260,8 +1261,8 @@ pub def metalScaleOrAxpy(kname: String, aGpu: Option ForeignPtr, outGpu: Option 
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, aAddr), intToI64(0), intToI64(0));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), intToI64(0), intToI64(1));
-            withAlloca(4, (sp) -> {
-                scopedPtrWriteF32Le(sp, 0, s);
+            sys.ffi.withStack(4, (sp) -> {
+                sys.ffi.writeF32Le(sp, 0, s);
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(4), intToI64(2))
             });
             dispatch1d(enc, n);
@@ -1354,17 +1355,17 @@ def encodeJitDispatchCtx(
     };
     msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, outAddr), intToI64(0), intToI64(nIn));
     let scBytes = if (nSc > 0) nSc * 4 else 4;
-    withAlloca(scBytes, (sp) -> {
+    sys.ffi.withStack(scBytes, (sp) -> {
         let k = cellNew(0);
         while (cellGet(k) < nSc) {
             let idx = cellGet(k);
-            scopedPtrWriteF32Le(sp, idx * 4, immArrayGet(scArr, idx));
+            sys.ffi.writeF32Le(sp, idx * 4, immArrayGet(scArr, idx));
             cellSet(k, idx + 1)
         };
         msg3_v_spi64i64(enc, selBytes, sp, intToI64(scBytes), intToI64(nIn + 1))
     });
-    withAlloca(4, (nsp) -> {
-        scopedPtrWriteI32Le(nsp, 0, n);
+    sys.ffi.withStack(4, (nsp) -> {
+        sys.ffi.writeI32Le(nsp, 0, n);
         msg3_v_spi64i64(enc, selBytes, nsp, intToI64(4), intToI64(nIn + 2))
     });
     dispatch1d(enc, n);
@@ -1557,14 +1558,14 @@ pub def metalAdamwStep(
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, poAddr), intToI64(0), intToI64(4));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, moAddr), intToI64(0), intToI64(5));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, voAddr), intToI64(0), intToI64(6));
-            withAlloca(28, (sp) -> {
-                scopedPtrWriteF32Le(sp, 0, lr);
-                scopedPtrWriteF32Le(sp, 4, b1);
-                scopedPtrWriteF32Le(sp, 8, b2);
-                scopedPtrWriteF32Le(sp, 12, eps);
-                scopedPtrWriteF32Le(sp, 16, wd);
-                scopedPtrWriteF32Le(sp, 20, bc1);
-                scopedPtrWriteF32Le(sp, 24, bc2);
+            sys.ffi.withStack(28, (sp) -> {
+                sys.ffi.writeF32Le(sp, 0, lr);
+                sys.ffi.writeF32Le(sp, 4, b1);
+                sys.ffi.writeF32Le(sp, 8, b2);
+                sys.ffi.writeF32Le(sp, 12, eps);
+                sys.ffi.writeF32Le(sp, 16, wd);
+                sys.ffi.writeF32Le(sp, 20, bc1);
+                sys.ffi.writeF32Le(sp, 24, bc2);
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(28), intToI64(7))
             });
             dispatch1d(enc, n);
@@ -1589,8 +1590,8 @@ pub def metalUnaryFwd(op: Int, xGpu: Option ForeignPtr, outGpu: Option ForeignPt
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), intToI64(0), intToI64(0));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), intToI64(0), intToI64(1));
-            withAlloca(4, (sp) -> {
-                scopedPtrWriteI32Le(sp, 0, op);
+            sys.ffi.withStack(4, (sp) -> {
+                sys.ffi.writeI32Le(sp, 0, op);
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(4), intToI64(2))
             });
             dispatch1d(enc, n);
@@ -1619,8 +1620,8 @@ pub def metalUnaryBwd(op: Int, xGpu: Option ForeignPtr, yGpu: Option ForeignPtr,
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, yAddr), intToI64(0), intToI64(1));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, gyAddr), intToI64(0), intToI64(2));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, gxAddr), intToI64(0), intToI64(3));
-            withAlloca(4, (sp) -> {
-                scopedPtrWriteI32Le(sp, 0, op);
+            sys.ffi.withStack(4, (sp) -> {
+                sys.ffi.writeI32Le(sp, 0, op);
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(4), intToI64(4))
             });
             dispatch1d(enc, n);
@@ -1819,13 +1820,13 @@ pub def metalRope(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, b: Int, s:
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), intToI64(0), intToI64(0));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), intToI64(0), intToI64(1));
-            withAlloca(24, (sp) -> {
-                scopedPtrWriteI32Le(sp, 0, b);
-                scopedPtrWriteI32Le(sp, 4, s);
-                scopedPtrWriteI32Le(sp, 8, h);
-                scopedPtrWriteI32Le(sp, 12, hd);
-                scopedPtrWriteF32Le(sp, 16, floatToF32(th));
-                scopedPtrWriteI32Le(sp, 20, if (bwd) 1 else 0);
+            sys.ffi.withStack(24, (sp) -> {
+                sys.ffi.writeI32Le(sp, 0, b);
+                sys.ffi.writeI32Le(sp, 4, s);
+                sys.ffi.writeI32Le(sp, 8, h);
+                sys.ffi.writeI32Le(sp, 12, hd);
+                sys.ffi.writeF32Le(sp, 16, floatToF32(th));
+                sys.ffi.writeI32Le(sp, 20, if (bwd) 1 else 0);
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(24), intToI64(2))
             });
             dispatch1d(enc, b * s * h * (hd / 2));
@@ -1850,9 +1851,9 @@ pub def metalTranspose2d(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, row
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), intToI64(0), intToI64(0));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), intToI64(0), intToI64(1));
-            withAlloca(8, (sp) -> {
-                scopedPtrWriteI32Le(sp, 0, rows);
-                scopedPtrWriteI32Le(sp, 4, cols);
+            sys.ffi.withStack(8, (sp) -> {
+                sys.ffi.writeI32Le(sp, 0, rows);
+                sys.ffi.writeI32Le(sp, 4, cols);
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(8), intToI64(2))
             });
             dispatch1d(enc, rows * cols);
@@ -1877,11 +1878,11 @@ pub def metalTranspose0213(xGpu: Option ForeignPtr, outGpu: Option ForeignPtr, d
             let selBuf = c_sel("setBuffer:offset:atIndex:");
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, xAddr), intToI64(0), intToI64(0));
             msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, oAddr), intToI64(0), intToI64(1));
-            withAlloca(16, (sp) -> {
-                scopedPtrWriteI32Le(sp, 0, d0);
-                scopedPtrWriteI32Le(sp, 4, d1);
-                scopedPtrWriteI32Le(sp, 8, d2);
-                scopedPtrWriteI32Le(sp, 12, d3);
+            sys.ffi.withStack(16, (sp) -> {
+                sys.ffi.writeI32Le(sp, 0, d0);
+                sys.ffi.writeI32Le(sp, 4, d1);
+                sys.ffi.writeI32Le(sp, 8, d2);
+                sys.ffi.writeI32Le(sp, 12, d3);
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(16), intToI64(2))
             });
             dispatch1d(enc, d0 * d1 * d2 * d3);
@@ -1900,9 +1901,9 @@ pub def metalCausalMaskAdd(sGpu: Option ForeignPtr, bh: Int, seq: Int): Void = {
             let enc = ensureComputeEncoder(ctx);
             msg1_v_p(enc, c_sel("setComputePipelineState:"), pso);
             msg3_v_pi64i64(enc, c_sel("setBuffer:offset:atIndex:"), adoptRetainedBuf(ctx, sAddr), intToI64(0), intToI64(0));
-            withAlloca(8, (sp) -> {
-                scopedPtrWriteI32Le(sp, 0, bh);
-                scopedPtrWriteI32Le(sp, 4, seq);
+            sys.ffi.withStack(8, (sp) -> {
+                sys.ffi.writeI32Le(sp, 0, bh);
+                sys.ffi.writeI32Le(sp, 4, seq);
                 msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, intToI64(8), intToI64(1))
             });
             dispatch1d(enc, bh * seq * seq);

@@ -1,6 +1,7 @@
 // Core `Tensor` / `IntTensor` data structures, shape & broadcast utilities,
 // allocation/transfer, and the local-tape reverse-mode autodiff engine (`customVjp`).
 
+use sys.ffi
 use std.option.{Option, Some, None}
 use std.list.{listLen, listNth, listRev}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet, vecSet}
@@ -475,7 +476,7 @@ pub def packI32List(xs: List Int): ForeignPtr = {
         while (match cellGet(cur) { Nil -> false, _ -> true }) {
             match cellGet(cur) {
                 Cons(v, r) -> {
-                    scopedPtrWriteI32Le(sp, cellGet(i) * 4, v);
+                    sys.ffi.writeI32Le(sp, cellGet(i) * 4, v);
                     cellSet(i, cellGet(i) + 1);
                     cellSet(cur, r)
                 },
@@ -490,11 +491,11 @@ pub def packI32List(xs: List Int): ForeignPtr = {
 // Allocation, Creation & Device Transfer
 // ============================================================================
 
-extern noalloc "sdr_tensor_pool_alloc" def c_pool_alloc(nbytes: Int, outCap: ScopedPtr): Option Ptr
+extern noalloc "sdr_tensor_pool_alloc" def c_pool_alloc(nbytes: Int, outCap: local Ptr): Option Ptr
 extern noalloc "sdr_tensor_pool_release_ptr" def c_pool_release_ptr(): Ptr
 extern noalloc "sdr_tensor_pool_clear" def c_pool_clear(): Void
-extern noalloc "sdr_tensor_pool_stats" def c_pool_stats(out6: ScopedPtr): Void
-extern noalloc "sdr_tensor_zero_bytes" def c_zero_bytes(p: ScopedPtr, nbytes: Int): Void
+extern noalloc "sdr_tensor_pool_stats" def c_pool_stats(out6: local Ptr): Void
+extern noalloc "sdr_tensor_zero_bytes" def c_zero_bytes(p: local Ptr, nbytes: Int): Void
 
 /// Per-thread statistics for the thread-local bucketed CPU buffer pool.
 /// All counters and cached byte/block totals reflect the calling OS thread only.
@@ -658,7 +659,7 @@ pub def arange(n: Int): Tensor = {
     withForeignPtr(t.buf, (sp) -> {
         let i = cellNew(0);
         while (cellGet(i) < n) {
-            scopedPtrWriteF32Le(sp, cellGet(i) * 4, intToF32(cellGet(i)));
+            sys.ffi.writeF32Le(sp, cellGet(i) * 4, intToF32(cellGet(i)));
             cellSet(i, cellGet(i) + 1)
         }
     });
@@ -673,7 +674,7 @@ pub def fromList(sh: List Int, xs: List Float): Tensor = {
         while (match cellGet(cur) { Nil -> false, _ -> true }) {
             match cellGet(cur) {
                 Cons(v, r) -> {
-                    scopedPtrWriteF32Le(sp, cellGet(i) * 4, floatToF32(v));
+                    sys.ffi.writeF32Le(sp, cellGet(i) * 4, floatToF32(v));
                     cellSet(i, cellGet(i) + 1);
                     cellSet(cur, r)
                 },
@@ -695,7 +696,7 @@ pub def fromI32ListOn(sh: List Int, xs: List Int, dev: Device): IntTensor = {
         while (match cellGet(cur) { Nil -> false, _ -> true }) {
             match cellGet(cur) {
                 Cons(v, r) -> {
-                    scopedPtrWriteI32Le(sp, cellGet(i) * 4, v);
+                    sys.ffi.writeI32Le(sp, cellGet(i) * 4, v);
                     cellSet(i, cellGet(i) + 1);
                     cellSet(cur, r)
                 },
@@ -808,7 +809,7 @@ pub def toImmArray(t0: Tensor): ImmArray Float32 = {
                 let i = cellNew(0);
                 while (cellGet(i) < n) {
                     let idx = cellGet(i);
-                    arraySet(arr, idx, scopedPtrReadF32Le(sp, idx * 4));
+                    arraySet(arr, idx, sys.ffi.readF32Le(sp, idx * 4));
                     cellSet(i, idx + 1)
                 }
             });
@@ -873,7 +874,7 @@ pub def fromImmArrayOn(sh: List Int, arr: ImmArray Float32, dev: Device): Tensor
         let i = cellNew(0);
         while (cellGet(i) < n) {
             let idx = cellGet(i);
-            scopedPtrWriteF32Le(sp, idx * 4, immArrayGet(arr, idx));
+            sys.ffi.writeF32Le(sp, idx * 4, immArrayGet(arr, idx));
             cellSet(i, idx + 1)
         }
     });
@@ -889,11 +890,11 @@ pub def getAt(t0: Tensor, idx: Int): Float = {
     match t.device {
         Cuda(_) -> {
             let host = toDevice(t, Cpu);
-            withForeignPtr(host.buf, (sp) -> f32ToFloat(scopedPtrReadF32Le(sp, idx * 4)))
+            withForeignPtr(host.buf, (sp) -> f32ToFloat(sys.ffi.readF32Le(sp, idx * 4)))
         },
         _ -> {
             syncDevice(t.device);
-            withForeignPtr(t.buf, (sp) -> f32ToFloat(scopedPtrReadF32Le(sp, idx * 4)))
+            withForeignPtr(t.buf, (sp) -> f32ToFloat(sys.ffi.readF32Le(sp, idx * 4)))
         },
     }
 }
@@ -911,7 +912,7 @@ pub def toList(t0: Tensor): List Float = {
                 let acc = cellNew(Nil);
                 let i = cellNew(t.numel - 1);
                 while (cellGet(i) >= 0) {
-                    let v = f32ToFloat(scopedPtrReadF32Le(sp, cellGet(i) * 4));
+                    let v = f32ToFloat(sys.ffi.readF32Le(sp, cellGet(i) * 4));
                     cellSet(acc, Cons(v, cellGet(acc)));
                     cellSet(i, cellGet(i) - 1)
                 };
@@ -1426,7 +1427,7 @@ pub def bf16WeightFromRawBytes(rawHost: ForeignPtr, rawBytesLen: Int64, shape: L
             let dst = allocBuf(Cpu, nb);
             if (n > 0) {
                 withForeignPtr(dst, (pd) ->
-                    withForeignPtr(rawHost, (ps) -> scopedPtrCopyBytes(pd, 0, ps, 0, nb))
+                    withForeignPtr(rawHost, (ps) -> sys.ffi.copyBytes(pd, 0, ps, 0, nb))
                 )
             } else ();
             Bf16Weight { buf: dst, shape: shape, numel: n, device: dev }
@@ -1491,7 +1492,7 @@ pub def fp8WeightScale(w: Fp8Weight): Float = match w.device {
     Cuda(id) -> {
         let host = allocBuf(Cpu, intToI64(4));
         cudaD2h(id, host, w.scaleBuf, intToI64(4));
-        withForeignPtr(host, (p) -> f32ToFloat(scopedPtrReadF32Le(p, 0)))
+        withForeignPtr(host, (p) -> f32ToFloat(sys.ffi.readF32Le(p, 0)))
     },
-    _ -> withForeignPtr(w.scaleBuf, (p) -> f32ToFloat(scopedPtrReadF32Le(p, 0))),
+    _ -> withForeignPtr(w.scaleBuf, (p) -> f32ToFloat(sys.ffi.readF32Le(p, 0))),
 }

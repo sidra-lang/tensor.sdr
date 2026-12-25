@@ -8,6 +8,7 @@
 // - On CPU, executes the fused DAG in a single allocation-free pass per element
 // - `checkpoint(x, fn)`: O(sqrt(L)) activation checkpointing via `customVjp`
 
+use sys.ffi
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet}
 use std.buf.{StringBuf, bufNew, bufPushStr, bufToString}
@@ -280,7 +281,7 @@ verified def safeSetIrOp(arr: MutArray IrOp, idx: Int, v: IrOp): Void =
 def evalNodesIntoOut(
     nodesArr: MutArray IrOp, nNodes: Int, outId: Int,
     regs: MutArray Float32, inVals: MutArray Float32, scVals: MutArray Float32,
-    po: ScopedPtr, off: Int
+    po: local Ptr, off: Int
 ): Void = {
     let nBound = if (nNodes < arrayLen(nodesArr)) nNodes else arrayLen(nodesArr);
     let j = cellNew(0);
@@ -290,7 +291,7 @@ def evalNodesIntoOut(
         safeSetF32(regs, jIdx, res);
         cellSet(j, jIdx + 1)
     };
-    scopedPtrWriteF32Le(po, off, safeGetF32(regs, outId))
+    sys.ffi.writeF32Le(po, off, safeGetF32(regs, outId))
 }
 
 def executeTraceCpu(tr: JitTrace, outId: Int, out: Tensor): Void = {
@@ -324,7 +325,7 @@ def executeTraceCpu(tr: JitTrace, outId: Int, out: Tensor): Void = {
                     let i = cellNew(0);
                     while (cellGet(i) < out.numel) {
                         let off = cellGet(i) * 4;
-                        safeSetF32(inVals, 0, scopedPtrReadF32Le(p0, off));
+                        safeSetF32(inVals, 0, sys.ffi.readF32Le(p0, off));
                         evalNodesIntoOut(nodesArr, nNodes, outId, regs, inVals, scVals, po, off);
                         cellSet(i, cellGet(i) + 1)
                     }
@@ -340,8 +341,8 @@ def executeTraceCpu(tr: JitTrace, outId: Int, out: Tensor): Void = {
                         let i = cellNew(0);
                         while (cellGet(i) < out.numel) {
                             let off = cellGet(i) * 4;
-                            safeSetF32(inVals, 0, scopedPtrReadF32Le(p0, off));
-                            safeSetF32(inVals, 1, scopedPtrReadF32Le(p1, off));
+                            safeSetF32(inVals, 0, sys.ffi.readF32Le(p0, off));
+                            safeSetF32(inVals, 1, sys.ffi.readF32Le(p1, off));
                             evalNodesIntoOut(nodesArr, nNodes, outId, regs, inVals, scVals, po, off);
                             cellSet(i, cellGet(i) + 1)
                         }
@@ -359,9 +360,9 @@ def executeTraceCpu(tr: JitTrace, outId: Int, out: Tensor): Void = {
                             let i = cellNew(0);
                             while (cellGet(i) < out.numel) {
                                 let off = cellGet(i) * 4;
-                                safeSetF32(inVals, 0, scopedPtrReadF32Le(p0, off));
-                                safeSetF32(inVals, 1, scopedPtrReadF32Le(p1, off));
-                                safeSetF32(inVals, 2, scopedPtrReadF32Le(p2, off));
+                                safeSetF32(inVals, 0, sys.ffi.readF32Le(p0, off));
+                                safeSetF32(inVals, 1, sys.ffi.readF32Le(p1, off));
+                                safeSetF32(inVals, 2, sys.ffi.readF32Le(p2, off));
                                 evalNodesIntoOut(nodesArr, nNodes, outId, regs, inVals, scVals, po, off);
                                 cellSet(i, cellGet(i) + 1)
                             }
@@ -380,7 +381,7 @@ def executeTraceCpu(tr: JitTrace, outId: Int, out: Tensor): Void = {
                 while (cellGet(k) < nIn) {
                     match vecGet(tr.inputs, cellGet(k)) {
                         Some(tin) -> {
-                            let v = withForeignPtr(tin.buf, (pi) -> scopedPtrReadF32Le(pi, off));
+                            let v = withForeignPtr(tin.buf, (pi) -> sys.ffi.readF32Le(pi, off));
                             safeSetF32(inVals, cellGet(k), v)
                         },
                         None -> (),

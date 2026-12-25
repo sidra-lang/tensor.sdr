@@ -5,6 +5,7 @@
 // to avoid per-call `_setjmp` + `gc_enter_blocking/leave_blocking` overhead.
 // Only blocking sync / D2H / H2D / host-compute calls use regular `extern`.
 
+use sys.ffi
 use std.option.{Option, Some, None}
 use std.vec.{Vec, vecLen, vecGet}
 use std.map.{Map, mapNew, mapGet, mapInsert, mapClear}
@@ -16,84 +17,84 @@ extern noalloc "sdr_cu_device_count" def c_raw_cu_device_count(): Int32
 extern noalloc "sdr_cu_set_bf16" def c_raw_cu_set_bf16(enabled: Int32): Void
 extern noalloc "sdr_cu_free_fn" def c_cu_free_fn(): Ptr
 extern noalloc "sdr_cu_alloc" def c_raw_cu_alloc(dev: Int32, nbytes: Int64): Ptr
-extern noalloc "sdr_cu_zero" def c_raw_cu_zero(dev: Int32, ptr: ScopedPtr, nbytes: Int64): Void
+extern noalloc "sdr_cu_zero" def c_raw_cu_zero(dev: Int32, ptr: local Ptr, nbytes: Int64): Void
 extern "sdr_cu_sync" def c_raw_cu_sync(dev: Int32): Void
-extern "sdr_cu_h2d" def c_raw_cu_h2d(dev: Int32, dst: ScopedPtr, src: ScopedPtr, nbytes: Int64): Void
-extern "sdr_cu_d2h" def c_raw_cu_d2h(dev: Int32, dst: ScopedPtr, src: ScopedPtr, nbytes: Int64): Void
-extern noalloc "sdr_cu_d2d" def c_raw_cu_d2d(dev: Int32, dst: ScopedPtr, src: ScopedPtr, nbytes: Int64): Void
+extern "sdr_cu_h2d" def c_raw_cu_h2d(dev: Int32, dst: local Ptr, src: local Ptr, nbytes: Int64): Void
+extern "sdr_cu_d2h" def c_raw_cu_d2h(dev: Int32, dst: local Ptr, src: local Ptr, nbytes: Int64): Void
+extern noalloc "sdr_cu_d2d" def c_raw_cu_d2d(dev: Int32, dst: local Ptr, src: local Ptr, nbytes: Int64): Void
 
 extern noalloc "sdr_cu_sgemm" def c_raw_cu_sgemm(
     dev: Int32, ta: Int32, tb: Int32, m: Int32, n: Int32, k: Int32,
-    alpha: Float32, a: ScopedPtr, b: ScopedPtr, beta: Float32, c: ScopedPtr
+    alpha: Float32, a: local Ptr, b: local Ptr, beta: Float32, c: local Ptr
 ): Void
 extern noalloc "sdr_cu_bgemm" def c_raw_cu_bgemm(
     dev: Int32, batch: Int32, ta: Int32, tb: Int32, m: Int32, n: Int32, k: Int32,
-    alpha: Float32, a: ScopedPtr, b: ScopedPtr, beta: Float32, c: ScopedPtr
+    alpha: Float32, a: local Ptr, b: local Ptr, beta: Float32, c: local Ptr
 ): Void
 
-extern noalloc "sdr_cu_fill" def c_raw_cu_fill(dev: Int32, dst: ScopedPtr, n: Int64, v: Float32): Void
-extern noalloc "sdr_cu_copy" def c_raw_cu_copy(dev: Int32, dst: ScopedPtr, src: ScopedPtr, n: Int64): Void
-extern noalloc "sdr_cu_copy_at" def c_raw_cu_copy_at(dev: Int32, dst: ScopedPtr, dstOff: Int64, src: ScopedPtr, srcOff: Int64, n: Int64): Void
-extern noalloc "sdr_cu_binop_same" def c_raw_cu_binop_same(dev: Int32, op: Int32, a: ScopedPtr, b: ScopedPtr, o: ScopedPtr, n: Int64): Void
-extern noalloc "sdr_cu_scale" def c_raw_cu_scale(dev: Int32, a: ScopedPtr, s: Float32, o: ScopedPtr, n: Int64): Void
-extern noalloc "sdr_cu_add_s" def c_raw_cu_add_s(dev: Int32, a: ScopedPtr, s: Float32, o: ScopedPtr, n: Int64): Void
-extern noalloc "sdr_cu_pow_f" def c_raw_cu_pow_f(dev: Int32, a: ScopedPtr, p: Float32, o: ScopedPtr, n: Int64): Void
-extern noalloc "sdr_cu_pow_b" def c_raw_cu_pow_b(dev: Int32, a: ScopedPtr, gy: ScopedPtr, p: Float32, gx: ScopedPtr, n: Int64): Void
-extern noalloc "sdr_cu_clamp_f" def c_raw_cu_clamp_f(dev: Int32, a: ScopedPtr, lo: Float32, hi: Float32, o: ScopedPtr, n: Int64): Void
-extern noalloc "sdr_cu_clamp_b" def c_raw_cu_clamp_b(dev: Int32, a: ScopedPtr, gy: ScopedPtr, lo: Float32, hi: Float32, gx: ScopedPtr, n: Int64): Void
-extern noalloc "sdr_cu_lrelu_f" def c_raw_cu_lrelu_f(dev: Int32, a: ScopedPtr, s: Float32, o: ScopedPtr, n: Int64): Void
-extern noalloc "sdr_cu_lrelu_b" def c_raw_cu_lrelu_b(dev: Int32, a: ScopedPtr, gy: ScopedPtr, s: Float32, gx: ScopedPtr, n: Int64): Void
-extern noalloc "sdr_cu_axpy" def c_raw_cu_axpy(dev: Int32, a: Float32, x: ScopedPtr, y: ScopedPtr, n: Int64): Void
+extern noalloc "sdr_cu_fill" def c_raw_cu_fill(dev: Int32, dst: local Ptr, n: Int64, v: Float32): Void
+extern noalloc "sdr_cu_copy" def c_raw_cu_copy(dev: Int32, dst: local Ptr, src: local Ptr, n: Int64): Void
+extern noalloc "sdr_cu_copy_at" def c_raw_cu_copy_at(dev: Int32, dst: local Ptr, dstOff: Int64, src: local Ptr, srcOff: Int64, n: Int64): Void
+extern noalloc "sdr_cu_binop_same" def c_raw_cu_binop_same(dev: Int32, op: Int32, a: local Ptr, b: local Ptr, o: local Ptr, n: Int64): Void
+extern noalloc "sdr_cu_scale" def c_raw_cu_scale(dev: Int32, a: local Ptr, s: Float32, o: local Ptr, n: Int64): Void
+extern noalloc "sdr_cu_add_s" def c_raw_cu_add_s(dev: Int32, a: local Ptr, s: Float32, o: local Ptr, n: Int64): Void
+extern noalloc "sdr_cu_pow_f" def c_raw_cu_pow_f(dev: Int32, a: local Ptr, p: Float32, o: local Ptr, n: Int64): Void
+extern noalloc "sdr_cu_pow_b" def c_raw_cu_pow_b(dev: Int32, a: local Ptr, gy: local Ptr, p: Float32, gx: local Ptr, n: Int64): Void
+extern noalloc "sdr_cu_clamp_f" def c_raw_cu_clamp_f(dev: Int32, a: local Ptr, lo: Float32, hi: Float32, o: local Ptr, n: Int64): Void
+extern noalloc "sdr_cu_clamp_b" def c_raw_cu_clamp_b(dev: Int32, a: local Ptr, gy: local Ptr, lo: Float32, hi: Float32, gx: local Ptr, n: Int64): Void
+extern noalloc "sdr_cu_lrelu_f" def c_raw_cu_lrelu_f(dev: Int32, a: local Ptr, s: Float32, o: local Ptr, n: Int64): Void
+extern noalloc "sdr_cu_lrelu_b" def c_raw_cu_lrelu_b(dev: Int32, a: local Ptr, gy: local Ptr, s: Float32, gx: local Ptr, n: Int64): Void
+extern noalloc "sdr_cu_axpy" def c_raw_cu_axpy(dev: Int32, a: Float32, x: local Ptr, y: local Ptr, n: Int64): Void
 
 extern noalloc "sdr_cu_bcast_binop" def c_raw_cu_bcast_binop(
     dev: Int32, op: Int32, ndim: Int32, total: Int64,
-    sh: ScopedPtr, sa: ScopedPtr, sb: ScopedPtr,
-    a: ScopedPtr, b: ScopedPtr, o: ScopedPtr
+    sh: local Ptr, sa: local Ptr, sb: local Ptr,
+    a: local Ptr, b: local Ptr, o: local Ptr
 ): Void
 extern noalloc "sdr_cu_bcast_reduce_sum" def c_raw_cu_bcast_reduce_sum(
     dev: Int32, ndim: Int32, srcTotal: Int64, dstTotal: Int64,
-    sh: ScopedPtr, sd: ScopedPtr, src: ScopedPtr, dst: ScopedPtr
+    sh: local Ptr, sd: local Ptr, src: local Ptr, dst: local Ptr
 ): Void
 
-extern noalloc "sdr_cu_unary_f" def c_raw_cu_unary_f(dev: Int32, op: Int32, x: ScopedPtr, o: ScopedPtr, n: Int64): Void
-extern noalloc "sdr_cu_unary_b" def c_raw_cu_unary_b(dev: Int32, op: Int32, x: ScopedPtr, y: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, n: Int64): Void
-extern noalloc "sdr_cu_slice_f" def c_raw_cu_slice_f(dev: Int32, x: ScopedPtr, o: ScopedPtr, outer: Int32, inDim: Int32, inner: Int32, start: Int32, len: Int32): Void
-extern noalloc "sdr_cu_slice_b" def c_raw_cu_slice_b(dev: Int32, gy: ScopedPtr, gx: ScopedPtr, outer: Int32, inDim: Int32, inner: Int32, start: Int32, len: Int32): Void
-extern noalloc "sdr_cu_sum_ax" def c_raw_cu_sum_ax(dev: Int32, x: ScopedPtr, o: ScopedPtr, outer: Int32, dim: Int32, inner: Int32): Void
-extern noalloc "sdr_cu_max_ax" def c_raw_cu_max_ax(dev: Int32, x: ScopedPtr, o: ScopedPtr, outer: Int32, dim: Int32, inner: Int32): Void
-extern noalloc "sdr_cu_max_ax_b" def c_raw_cu_max_ax_b(dev: Int32, x: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, outer: Int32, dim: Int32, inner: Int32): Void
-extern "sdr_cu_sum_all" def c_raw_cu_sum_all(dev: Int32, x: ScopedPtr, n: Int64): Float
-extern "sdr_cu_sum_sq" def c_raw_cu_sum_sq(dev: Int32, x: ScopedPtr, n: Int64): Float
+extern noalloc "sdr_cu_unary_f" def c_raw_cu_unary_f(dev: Int32, op: Int32, x: local Ptr, o: local Ptr, n: Int64): Void
+extern noalloc "sdr_cu_unary_b" def c_raw_cu_unary_b(dev: Int32, op: Int32, x: local Ptr, y: local Ptr, gy: local Ptr, gx: local Ptr, n: Int64): Void
+extern noalloc "sdr_cu_slice_f" def c_raw_cu_slice_f(dev: Int32, x: local Ptr, o: local Ptr, outer: Int32, inDim: Int32, inner: Int32, start: Int32, len: Int32): Void
+extern noalloc "sdr_cu_slice_b" def c_raw_cu_slice_b(dev: Int32, gy: local Ptr, gx: local Ptr, outer: Int32, inDim: Int32, inner: Int32, start: Int32, len: Int32): Void
+extern noalloc "sdr_cu_sum_ax" def c_raw_cu_sum_ax(dev: Int32, x: local Ptr, o: local Ptr, outer: Int32, dim: Int32, inner: Int32): Void
+extern noalloc "sdr_cu_max_ax" def c_raw_cu_max_ax(dev: Int32, x: local Ptr, o: local Ptr, outer: Int32, dim: Int32, inner: Int32): Void
+extern noalloc "sdr_cu_max_ax_b" def c_raw_cu_max_ax_b(dev: Int32, x: local Ptr, gy: local Ptr, gx: local Ptr, outer: Int32, dim: Int32, inner: Int32): Void
+extern "sdr_cu_sum_all" def c_raw_cu_sum_all(dev: Int32, x: local Ptr, n: Int64): Float
+extern "sdr_cu_sum_sq" def c_raw_cu_sum_sq(dev: Int32, x: local Ptr, n: Int64): Float
 
-extern noalloc "sdr_cu_rms_f" def c_raw_cu_rms_f(dev: Int32, x: ScopedPtr, w: ScopedPtr, o: ScopedPtr, rows: Int32, dim: Int32, eps: Float32): Void
-extern noalloc "sdr_cu_rms_b" def c_raw_cu_rms_b(dev: Int32, x: ScopedPtr, w: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, gw: ScopedPtr, rows: Int32, dim: Int32, eps: Float32): Void
-extern noalloc "sdr_cu_ln_f" def c_raw_cu_ln_f(dev: Int32, x: ScopedPtr, w: ScopedPtr, b: ScopedPtr, o: ScopedPtr, rows: Int32, dim: Int32, eps: Float32): Void
-extern noalloc "sdr_cu_ln_b" def c_raw_cu_ln_b(dev: Int32, x: ScopedPtr, w: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, gw: ScopedPtr, gb: ScopedPtr, rows: Int32, dim: Int32, eps: Float32): Void
-extern noalloc "sdr_cu_l2_f" def c_raw_cu_l2_f(dev: Int32, x: ScopedPtr, o: ScopedPtr, rows: Int32, dim: Int32, eps: Float32): Void
-extern noalloc "sdr_cu_l2_b" def c_raw_cu_l2_b(dev: Int32, x: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, rows: Int32, dim: Int32, eps: Float32): Void
-extern noalloc "sdr_cu_sm_f" def c_raw_cu_sm_f(dev: Int32, x: ScopedPtr, o: ScopedPtr, rows: Int32, cols: Int32): Void
-extern noalloc "sdr_cu_sm_b" def c_raw_cu_sm_b(dev: Int32, y: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, rows: Int32, cols: Int32): Void
-extern noalloc "sdr_cu_lse_f" def c_raw_cu_lse_f(dev: Int32, x: ScopedPtr, o: ScopedPtr, rows: Int32, cols: Int32): Void
-extern noalloc "sdr_cu_lse_b" def c_raw_cu_lse_b(dev: Int32, x: ScopedPtr, lse: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, rows: Int32, cols: Int32): Void
-extern "sdr_cu_ce_f" def c_raw_cu_ce_f(dev: Int32, logits: ScopedPtr, targets: ScopedPtr, lseOut: ScopedPtr, validOut: ScopedPtr, rows: Int32, vocab: Int32, ignoreIdx: Int32): Float
-extern noalloc "sdr_cu_ce_b" def c_raw_cu_ce_b(dev: Int32, logits: ScopedPtr, lse: ScopedPtr, targets: ScopedPtr, gLoss: Float32, gl: ScopedPtr, rows: Int32, vocab: Int32, ignoreIdx: Int32, valid: Int32): Void
-extern noalloc "sdr_cu_emb_f" def c_raw_cu_emb_f(dev: Int32, tab: ScopedPtr, ids: ScopedPtr, o: ScopedPtr, nIds: Int32, dim: Int32): Void
-extern noalloc "sdr_cu_emb_b" def c_raw_cu_emb_b(dev: Int32, ids: ScopedPtr, gy: ScopedPtr, gtab: ScopedPtr, nIds: Int32, vocab: Int32, dim: Int32): Void
-extern noalloc "sdr_cu_rope_f" def c_raw_cu_rope_f(dev: Int32, x: ScopedPtr, o: ScopedPtr, b: Int32, s: Int32, h: Int32, hd: Int32, th: Float32): Void
-extern noalloc "sdr_cu_rope_b" def c_raw_cu_rope_b(dev: Int32, gy: ScopedPtr, gx: ScopedPtr, b: Int32, s: Int32, h: Int32, hd: Int32, th: Float32): Void
-extern noalloc "sdr_cu_t2d" def c_raw_cu_t2d(dev: Int32, x: ScopedPtr, o: ScopedPtr, r: Int32, c: Int32): Void
-extern noalloc "sdr_cu_t0213" def c_raw_cu_t0213(dev: Int32, x: ScopedPtr, o: ScopedPtr, d0: Int32, d1: Int32, d2: Int32, d3: Int32): Void
-extern noalloc "sdr_cu_causal" def c_raw_cu_causal(dev: Int32, s: ScopedPtr, bh: Int32, seq: Int32): Void
-extern "sdr_cu_randn" def c_raw_cu_randn(dev: Int32, dst: ScopedPtr, n: Int64, seed: Int64, std: Float32): Void
+extern noalloc "sdr_cu_rms_f" def c_raw_cu_rms_f(dev: Int32, x: local Ptr, w: local Ptr, o: local Ptr, rows: Int32, dim: Int32, eps: Float32): Void
+extern noalloc "sdr_cu_rms_b" def c_raw_cu_rms_b(dev: Int32, x: local Ptr, w: local Ptr, gy: local Ptr, gx: local Ptr, gw: local Ptr, rows: Int32, dim: Int32, eps: Float32): Void
+extern noalloc "sdr_cu_ln_f" def c_raw_cu_ln_f(dev: Int32, x: local Ptr, w: local Ptr, b: local Ptr, o: local Ptr, rows: Int32, dim: Int32, eps: Float32): Void
+extern noalloc "sdr_cu_ln_b" def c_raw_cu_ln_b(dev: Int32, x: local Ptr, w: local Ptr, gy: local Ptr, gx: local Ptr, gw: local Ptr, gb: local Ptr, rows: Int32, dim: Int32, eps: Float32): Void
+extern noalloc "sdr_cu_l2_f" def c_raw_cu_l2_f(dev: Int32, x: local Ptr, o: local Ptr, rows: Int32, dim: Int32, eps: Float32): Void
+extern noalloc "sdr_cu_l2_b" def c_raw_cu_l2_b(dev: Int32, x: local Ptr, gy: local Ptr, gx: local Ptr, rows: Int32, dim: Int32, eps: Float32): Void
+extern noalloc "sdr_cu_sm_f" def c_raw_cu_sm_f(dev: Int32, x: local Ptr, o: local Ptr, rows: Int32, cols: Int32): Void
+extern noalloc "sdr_cu_sm_b" def c_raw_cu_sm_b(dev: Int32, y: local Ptr, gy: local Ptr, gx: local Ptr, rows: Int32, cols: Int32): Void
+extern noalloc "sdr_cu_lse_f" def c_raw_cu_lse_f(dev: Int32, x: local Ptr, o: local Ptr, rows: Int32, cols: Int32): Void
+extern noalloc "sdr_cu_lse_b" def c_raw_cu_lse_b(dev: Int32, x: local Ptr, lse: local Ptr, gy: local Ptr, gx: local Ptr, rows: Int32, cols: Int32): Void
+extern "sdr_cu_ce_f" def c_raw_cu_ce_f(dev: Int32, logits: local Ptr, targets: local Ptr, lseOut: local Ptr, validOut: local Ptr, rows: Int32, vocab: Int32, ignoreIdx: Int32): Float
+extern noalloc "sdr_cu_ce_b" def c_raw_cu_ce_b(dev: Int32, logits: local Ptr, lse: local Ptr, targets: local Ptr, gLoss: Float32, gl: local Ptr, rows: Int32, vocab: Int32, ignoreIdx: Int32, valid: Int32): Void
+extern noalloc "sdr_cu_emb_f" def c_raw_cu_emb_f(dev: Int32, tab: local Ptr, ids: local Ptr, o: local Ptr, nIds: Int32, dim: Int32): Void
+extern noalloc "sdr_cu_emb_b" def c_raw_cu_emb_b(dev: Int32, ids: local Ptr, gy: local Ptr, gtab: local Ptr, nIds: Int32, vocab: Int32, dim: Int32): Void
+extern noalloc "sdr_cu_rope_f" def c_raw_cu_rope_f(dev: Int32, x: local Ptr, o: local Ptr, b: Int32, s: Int32, h: Int32, hd: Int32, th: Float32): Void
+extern noalloc "sdr_cu_rope_b" def c_raw_cu_rope_b(dev: Int32, gy: local Ptr, gx: local Ptr, b: Int32, s: Int32, h: Int32, hd: Int32, th: Float32): Void
+extern noalloc "sdr_cu_t2d" def c_raw_cu_t2d(dev: Int32, x: local Ptr, o: local Ptr, r: Int32, c: Int32): Void
+extern noalloc "sdr_cu_t0213" def c_raw_cu_t0213(dev: Int32, x: local Ptr, o: local Ptr, d0: Int32, d1: Int32, d2: Int32, d3: Int32): Void
+extern noalloc "sdr_cu_causal" def c_raw_cu_causal(dev: Int32, s: local Ptr, bh: Int32, seq: Int32): Void
+extern "sdr_cu_randn" def c_raw_cu_randn(dev: Int32, dst: local Ptr, n: Int64, seed: Int64, std: Float32): Void
 extern noalloc "sdr_cu_adamw" def c_raw_cu_adamw(
-    dev: Int32, p: ScopedPtr, g: ScopedPtr, m: ScopedPtr, v: ScopedPtr,
-    po: ScopedPtr, mo: ScopedPtr, vo: ScopedPtr, n: Int64,
+    dev: Int32, p: local Ptr, g: local Ptr, m: local Ptr, v: local Ptr,
+    po: local Ptr, mo: local Ptr, vo: local Ptr, n: Int64,
     lr: Float32, b1: Float32, b2: Float32, eps: Float32, wd: Float32, bc1: Float32, bc2: Float32
 ): Void
 extern noalloc "sdr_cu_adamw_batch_reset" def c_cu_adamw_batch_reset(): Void
 extern noalloc "sdr_cu_adamw_batch_push" def c_cu_adamw_batch_push(
-    p: ScopedPtr, g: ScopedPtr, m: ScopedPtr, v: ScopedPtr,
-    po: ScopedPtr, mo: ScopedPtr, vo: ScopedPtr, n: Int64
+    p: local Ptr, g: local Ptr, m: local Ptr, v: local Ptr,
+    po: local Ptr, mo: local Ptr, vo: local Ptr, n: Int64
 ): Void
 extern "sdr_cu_adamw_batch_run" def c_raw_cu_adamw_batch_run(
     dev: Int32, lr: Float32, b1: Float32, b2: Float32, eps: Float32, wd: Float32, bc1: Float32, bc2: Float32
@@ -101,130 +102,130 @@ extern "sdr_cu_adamw_batch_run" def c_raw_cu_adamw_batch_run(
 extern noalloc "sdr_cu_jit_available" def c_raw_cu_jit_available(): Int32
 extern "sdr_cu_jit_compile" def c_raw_cu_jit_compile(dev: Int32, src: String, fnName: String): Option Ptr
 extern noalloc "sdr_cu_jit_launch_reset" def c_cu_jit_launch_reset(): Void
-extern noalloc "sdr_cu_jit_launch_push_in" def c_cu_jit_launch_push_in(p: ScopedPtr): Void
+extern noalloc "sdr_cu_jit_launch_push_in" def c_cu_jit_launch_push_in(p: local Ptr): Void
 extern noalloc "sdr_cu_jit_launch_push_in" def c_cu_jit_launch_push_in_ptr(p: Ptr): Void
 extern noalloc "sdr_cu_jit_launch_push_sc" def c_cu_jit_launch_push_sc(v: Float32): Void
-extern noalloc "sdr_cu_jit_launch_run" def c_raw_cu_jit_launch_run(dev: Int32, fn: Ptr, out: ScopedPtr, n: Int32): Int32
+extern noalloc "sdr_cu_jit_launch_run" def c_raw_cu_jit_launch_run(dev: Int32, fn: Ptr, out: local Ptr, n: Int32): Int32
 extern noalloc "sdr_cu_jit_launch_run" def c_raw_cu_jit_launch_run_ptr(dev: Int32, fn: Ptr, out: Ptr, n: Int32): Int32
 extern "sdr_cu_jit_clear_cache" def c_cu_jit_clear_cache(): Void
 extern noalloc "gc_foreign_ptr_get" def c_cuda_fp_raw(fp: ForeignPtr): Ptr
 extern noalloc "sdr_cu_gradclip_batch_reset" def c_cu_gradclip_batch_reset(): Void
-extern noalloc "sdr_cu_gradclip_batch_push" def c_cu_gradclip_batch_push(g: ScopedPtr, go: ScopedPtr, n: Int64): Void
+extern noalloc "sdr_cu_gradclip_batch_push" def c_cu_gradclip_batch_push(g: local Ptr, go: local Ptr, n: Int64): Void
 extern noalloc "sdr_cu_gradclip_batch_run" def c_raw_cu_gradclip_batch_run(dev: Int32, maxNorm: Float32): Void
 extern noalloc "sdr_cu_compute_cap" def c_raw_cu_compute_cap(dev: Int32): Int32
 extern noalloc "sdr_cu_bf16_native_supported" def c_raw_cu_bf16_native_supported(dev: Int32): Int32
 extern noalloc "sdr_cu_fp8_supported" def c_raw_cu_fp8_supported(dev: Int32): Int32
 extern noalloc "sdr_cu_fp8_last_used_native" def c_raw_cu_fp8_last_used_native(dev: Int32): Int32
-extern noalloc "sdr_cu_f32_to_bf16" def c_raw_cu_f32_to_bf16(dev: Int32, src: ScopedPtr, dst: ScopedPtr, n: Int64): Int32
-extern noalloc "sdr_cu_bf16_to_f32" def c_raw_cu_bf16_to_f32(dev: Int32, src: ScopedPtr, dst: ScopedPtr, n: Int64): Int32
-extern noalloc "sdr_cu_gemm_nt_bf16" def c_raw_cu_gemm_nt_bf16(dev: Int32, m: Int32, n: Int32, k: Int32, x: ScopedPtr, w: ScopedPtr, out: ScopedPtr): Int32
-extern noalloc "sdr_cu_gemm_nn_bf16" def c_raw_cu_gemm_nn_bf16(dev: Int32, m: Int32, n: Int32, k: Int32, x: ScopedPtr, w: ScopedPtr, out: ScopedPtr): Int32
-extern noalloc "sdr_cu_quantize_fp8_e4m3" def c_raw_cu_quantize_fp8_e4m3(dev: Int32, src: ScopedPtr, dst: ScopedPtr, scaleDev: ScopedPtr, n: Int64): Int32
-extern noalloc "sdr_cu_bf16_to_fp8_e4m3" def c_raw_cu_bf16_to_fp8_e4m3(dev: Int32, src: ScopedPtr, dst: ScopedPtr, scaleDev: ScopedPtr, n: Int64): Int32
-extern noalloc "sdr_cu_dequantize_fp8_e4m3" def c_raw_cu_dequantize_fp8_e4m3(dev: Int32, src: ScopedPtr, scaleDev: ScopedPtr, dst: ScopedPtr, n: Int64): Int32
-extern noalloc "sdr_cu_gemm_nt_fp8" def c_raw_cu_gemm_nt_fp8(dev: Int32, m: Int32, n: Int32, k: Int32, x: ScopedPtr, w: ScopedPtr, wScaleDev: ScopedPtr, out: ScopedPtr): Int32
+extern noalloc "sdr_cu_f32_to_bf16" def c_raw_cu_f32_to_bf16(dev: Int32, src: local Ptr, dst: local Ptr, n: Int64): Int32
+extern noalloc "sdr_cu_bf16_to_f32" def c_raw_cu_bf16_to_f32(dev: Int32, src: local Ptr, dst: local Ptr, n: Int64): Int32
+extern noalloc "sdr_cu_gemm_nt_bf16" def c_raw_cu_gemm_nt_bf16(dev: Int32, m: Int32, n: Int32, k: Int32, x: local Ptr, w: local Ptr, out: local Ptr): Int32
+extern noalloc "sdr_cu_gemm_nn_bf16" def c_raw_cu_gemm_nn_bf16(dev: Int32, m: Int32, n: Int32, k: Int32, x: local Ptr, w: local Ptr, out: local Ptr): Int32
+extern noalloc "sdr_cu_quantize_fp8_e4m3" def c_raw_cu_quantize_fp8_e4m3(dev: Int32, src: local Ptr, dst: local Ptr, scaleDev: local Ptr, n: Int64): Int32
+extern noalloc "sdr_cu_bf16_to_fp8_e4m3" def c_raw_cu_bf16_to_fp8_e4m3(dev: Int32, src: local Ptr, dst: local Ptr, scaleDev: local Ptr, n: Int64): Int32
+extern noalloc "sdr_cu_dequantize_fp8_e4m3" def c_raw_cu_dequantize_fp8_e4m3(dev: Int32, src: local Ptr, scaleDev: local Ptr, dst: local Ptr, n: Int64): Int32
+extern noalloc "sdr_cu_gemm_nt_fp8" def c_raw_cu_gemm_nt_fp8(dev: Int32, m: Int32, n: Int32, k: Int32, x: local Ptr, w: local Ptr, wScaleDev: local Ptr, out: local Ptr): Int32
 
 def c_cu_device_count(): Int = i32ToInt(c_raw_cu_device_count())
 def c_cu_set_bf16(enabled: Int): Void = c_raw_cu_set_bf16(intToI32(enabled))
 def c_cu_alloc(dev: Int, nbytes: Int64): Ptr = c_raw_cu_alloc(intToI32(dev), nbytes)
-def c_cu_zero(dev: Int, ptr: ScopedPtr, nbytes: Int64): Void = c_raw_cu_zero(intToI32(dev), ptr, nbytes)
+def c_cu_zero(dev: Int, ptr: local Ptr, nbytes: Int64): Void = c_raw_cu_zero(intToI32(dev), ptr, nbytes)
 def c_cu_sync(dev: Int): Void = c_raw_cu_sync(intToI32(dev))
-def c_cu_h2d(dev: Int, dst: ScopedPtr, src: ScopedPtr, nbytes: Int64): Void = c_raw_cu_h2d(intToI32(dev), dst, src, nbytes)
-def c_cu_d2h(dev: Int, dst: ScopedPtr, src: ScopedPtr, nbytes: Int64): Void = c_raw_cu_d2h(intToI32(dev), dst, src, nbytes)
-def c_cu_d2d(dev: Int, dst: ScopedPtr, src: ScopedPtr, nbytes: Int64): Void = c_raw_cu_d2d(intToI32(dev), dst, src, nbytes)
+def c_cu_h2d(dev: Int, dst: local Ptr, src: local Ptr, nbytes: Int64): Void = c_raw_cu_h2d(intToI32(dev), dst, src, nbytes)
+def c_cu_d2h(dev: Int, dst: local Ptr, src: local Ptr, nbytes: Int64): Void = c_raw_cu_d2h(intToI32(dev), dst, src, nbytes)
+def c_cu_d2d(dev: Int, dst: local Ptr, src: local Ptr, nbytes: Int64): Void = c_raw_cu_d2d(intToI32(dev), dst, src, nbytes)
 def c_cu_sgemm(
     dev: Int, ta: Int, tb: Int, m: Int, n: Int, k: Int,
-    alpha: Float32, a: ScopedPtr, b: ScopedPtr, beta: Float32, c: ScopedPtr
+    alpha: Float32, a: local Ptr, b: local Ptr, beta: Float32, c: local Ptr
 ): Void = c_raw_cu_sgemm(
     intToI32(dev), intToI32(ta), intToI32(tb), intToI32(m), intToI32(n), intToI32(k),
     alpha, a, b, beta, c
 )
 def c_cu_bgemm(
     dev: Int, batch: Int, ta: Int, tb: Int, m: Int, n: Int, k: Int,
-    alpha: Float32, a: ScopedPtr, b: ScopedPtr, beta: Float32, c: ScopedPtr
+    alpha: Float32, a: local Ptr, b: local Ptr, beta: Float32, c: local Ptr
 ): Void = c_raw_cu_bgemm(
     intToI32(dev), intToI32(batch), intToI32(ta), intToI32(tb), intToI32(m), intToI32(n), intToI32(k),
     alpha, a, b, beta, c
 )
-def c_cu_fill(dev: Int, dst: ScopedPtr, n: Int64, v: Float32): Void = c_raw_cu_fill(intToI32(dev), dst, n, v)
-def c_cu_copy(dev: Int, dst: ScopedPtr, src: ScopedPtr, n: Int64): Void = c_raw_cu_copy(intToI32(dev), dst, src, n)
-def c_cu_copy_at(dev: Int, dst: ScopedPtr, dstOff: Int64, src: ScopedPtr, srcOff: Int64, n: Int64): Void = c_raw_cu_copy_at(intToI32(dev), dst, dstOff, src, srcOff, n)
-def c_cu_binop_same(dev: Int, op: Int, a: ScopedPtr, b: ScopedPtr, o: ScopedPtr, n: Int64): Void = c_raw_cu_binop_same(intToI32(dev), intToI32(op), a, b, o, n)
-def c_cu_scale(dev: Int, a: ScopedPtr, s: Float32, o: ScopedPtr, n: Int64): Void = c_raw_cu_scale(intToI32(dev), a, s, o, n)
-def c_cu_add_s(dev: Int, a: ScopedPtr, s: Float32, o: ScopedPtr, n: Int64): Void = c_raw_cu_add_s(intToI32(dev), a, s, o, n)
-def c_cu_pow_f(dev: Int, a: ScopedPtr, p: Float32, o: ScopedPtr, n: Int64): Void = c_raw_cu_pow_f(intToI32(dev), a, p, o, n)
-def c_cu_pow_b(dev: Int, a: ScopedPtr, gy: ScopedPtr, p: Float32, gx: ScopedPtr, n: Int64): Void = c_raw_cu_pow_b(intToI32(dev), a, gy, p, gx, n)
-def c_cu_clamp_f(dev: Int, a: ScopedPtr, lo: Float32, hi: Float32, o: ScopedPtr, n: Int64): Void = c_raw_cu_clamp_f(intToI32(dev), a, lo, hi, o, n)
-def c_cu_clamp_b(dev: Int, a: ScopedPtr, gy: ScopedPtr, lo: Float32, hi: Float32, gx: ScopedPtr, n: Int64): Void = c_raw_cu_clamp_b(intToI32(dev), a, gy, lo, hi, gx, n)
-def c_cu_lrelu_f(dev: Int, a: ScopedPtr, s: Float32, o: ScopedPtr, n: Int64): Void = c_raw_cu_lrelu_f(intToI32(dev), a, s, o, n)
-def c_cu_lrelu_b(dev: Int, a: ScopedPtr, gy: ScopedPtr, s: Float32, gx: ScopedPtr, n: Int64): Void = c_raw_cu_lrelu_b(intToI32(dev), a, gy, s, gx, n)
-def c_cu_axpy(dev: Int, a: Float32, x: ScopedPtr, y: ScopedPtr, n: Int64): Void = c_raw_cu_axpy(intToI32(dev), a, x, y, n)
+def c_cu_fill(dev: Int, dst: local Ptr, n: Int64, v: Float32): Void = c_raw_cu_fill(intToI32(dev), dst, n, v)
+def c_cu_copy(dev: Int, dst: local Ptr, src: local Ptr, n: Int64): Void = c_raw_cu_copy(intToI32(dev), dst, src, n)
+def c_cu_copy_at(dev: Int, dst: local Ptr, dstOff: Int64, src: local Ptr, srcOff: Int64, n: Int64): Void = c_raw_cu_copy_at(intToI32(dev), dst, dstOff, src, srcOff, n)
+def c_cu_binop_same(dev: Int, op: Int, a: local Ptr, b: local Ptr, o: local Ptr, n: Int64): Void = c_raw_cu_binop_same(intToI32(dev), intToI32(op), a, b, o, n)
+def c_cu_scale(dev: Int, a: local Ptr, s: Float32, o: local Ptr, n: Int64): Void = c_raw_cu_scale(intToI32(dev), a, s, o, n)
+def c_cu_add_s(dev: Int, a: local Ptr, s: Float32, o: local Ptr, n: Int64): Void = c_raw_cu_add_s(intToI32(dev), a, s, o, n)
+def c_cu_pow_f(dev: Int, a: local Ptr, p: Float32, o: local Ptr, n: Int64): Void = c_raw_cu_pow_f(intToI32(dev), a, p, o, n)
+def c_cu_pow_b(dev: Int, a: local Ptr, gy: local Ptr, p: Float32, gx: local Ptr, n: Int64): Void = c_raw_cu_pow_b(intToI32(dev), a, gy, p, gx, n)
+def c_cu_clamp_f(dev: Int, a: local Ptr, lo: Float32, hi: Float32, o: local Ptr, n: Int64): Void = c_raw_cu_clamp_f(intToI32(dev), a, lo, hi, o, n)
+def c_cu_clamp_b(dev: Int, a: local Ptr, gy: local Ptr, lo: Float32, hi: Float32, gx: local Ptr, n: Int64): Void = c_raw_cu_clamp_b(intToI32(dev), a, gy, lo, hi, gx, n)
+def c_cu_lrelu_f(dev: Int, a: local Ptr, s: Float32, o: local Ptr, n: Int64): Void = c_raw_cu_lrelu_f(intToI32(dev), a, s, o, n)
+def c_cu_lrelu_b(dev: Int, a: local Ptr, gy: local Ptr, s: Float32, gx: local Ptr, n: Int64): Void = c_raw_cu_lrelu_b(intToI32(dev), a, gy, s, gx, n)
+def c_cu_axpy(dev: Int, a: Float32, x: local Ptr, y: local Ptr, n: Int64): Void = c_raw_cu_axpy(intToI32(dev), a, x, y, n)
 def c_cu_bcast_binop(
     dev: Int, op: Int, ndim: Int, total: Int64,
-    sh: ScopedPtr, sa: ScopedPtr, sb: ScopedPtr,
-    a: ScopedPtr, b: ScopedPtr, o: ScopedPtr
+    sh: local Ptr, sa: local Ptr, sb: local Ptr,
+    a: local Ptr, b: local Ptr, o: local Ptr
 ): Void = c_raw_cu_bcast_binop(intToI32(dev), intToI32(op), intToI32(ndim), total, sh, sa, sb, a, b, o)
 def c_cu_bcast_reduce_sum(
     dev: Int, ndim: Int, srcTotal: Int64, dstTotal: Int64,
-    sh: ScopedPtr, sd: ScopedPtr, src: ScopedPtr, dst: ScopedPtr
+    sh: local Ptr, sd: local Ptr, src: local Ptr, dst: local Ptr
 ): Void = c_raw_cu_bcast_reduce_sum(intToI32(dev), intToI32(ndim), srcTotal, dstTotal, sh, sd, src, dst)
-def c_cu_unary_f(dev: Int, op: Int, x: ScopedPtr, o: ScopedPtr, n: Int64): Void = c_raw_cu_unary_f(intToI32(dev), intToI32(op), x, o, n)
-def c_cu_unary_b(dev: Int, op: Int, x: ScopedPtr, y: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, n: Int64): Void = c_raw_cu_unary_b(intToI32(dev), intToI32(op), x, y, gy, gx, n)
-def c_cu_slice_f(dev: Int, x: ScopedPtr, o: ScopedPtr, outer: Int, inDim: Int, inner: Int, start: Int, len: Int): Void =
+def c_cu_unary_f(dev: Int, op: Int, x: local Ptr, o: local Ptr, n: Int64): Void = c_raw_cu_unary_f(intToI32(dev), intToI32(op), x, o, n)
+def c_cu_unary_b(dev: Int, op: Int, x: local Ptr, y: local Ptr, gy: local Ptr, gx: local Ptr, n: Int64): Void = c_raw_cu_unary_b(intToI32(dev), intToI32(op), x, y, gy, gx, n)
+def c_cu_slice_f(dev: Int, x: local Ptr, o: local Ptr, outer: Int, inDim: Int, inner: Int, start: Int, len: Int): Void =
     c_raw_cu_slice_f(intToI32(dev), x, o, intToI32(outer), intToI32(inDim), intToI32(inner), intToI32(start), intToI32(len))
-def c_cu_slice_b(dev: Int, gy: ScopedPtr, gx: ScopedPtr, outer: Int, inDim: Int, inner: Int, start: Int, len: Int): Void =
+def c_cu_slice_b(dev: Int, gy: local Ptr, gx: local Ptr, outer: Int, inDim: Int, inner: Int, start: Int, len: Int): Void =
     c_raw_cu_slice_b(intToI32(dev), gy, gx, intToI32(outer), intToI32(inDim), intToI32(inner), intToI32(start), intToI32(len))
-def c_cu_sum_ax(dev: Int, x: ScopedPtr, o: ScopedPtr, outer: Int, dim: Int, inner: Int): Void =
+def c_cu_sum_ax(dev: Int, x: local Ptr, o: local Ptr, outer: Int, dim: Int, inner: Int): Void =
     c_raw_cu_sum_ax(intToI32(dev), x, o, intToI32(outer), intToI32(dim), intToI32(inner))
-def c_cu_max_ax(dev: Int, x: ScopedPtr, o: ScopedPtr, outer: Int, dim: Int, inner: Int): Void =
+def c_cu_max_ax(dev: Int, x: local Ptr, o: local Ptr, outer: Int, dim: Int, inner: Int): Void =
     c_raw_cu_max_ax(intToI32(dev), x, o, intToI32(outer), intToI32(dim), intToI32(inner))
-def c_cu_max_ax_b(dev: Int, x: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, outer: Int, dim: Int, inner: Int): Void =
+def c_cu_max_ax_b(dev: Int, x: local Ptr, gy: local Ptr, gx: local Ptr, outer: Int, dim: Int, inner: Int): Void =
     c_raw_cu_max_ax_b(intToI32(dev), x, gy, gx, intToI32(outer), intToI32(dim), intToI32(inner))
-def c_cu_sum_all(dev: Int, x: ScopedPtr, n: Int64): Float = c_raw_cu_sum_all(intToI32(dev), x, n)
-def c_cu_sum_sq(dev: Int, x: ScopedPtr, n: Int64): Float = c_raw_cu_sum_sq(intToI32(dev), x, n)
-def c_cu_rms_f(dev: Int, x: ScopedPtr, w: ScopedPtr, o: ScopedPtr, rows: Int, dim: Int, eps: Float32): Void =
+def c_cu_sum_all(dev: Int, x: local Ptr, n: Int64): Float = c_raw_cu_sum_all(intToI32(dev), x, n)
+def c_cu_sum_sq(dev: Int, x: local Ptr, n: Int64): Float = c_raw_cu_sum_sq(intToI32(dev), x, n)
+def c_cu_rms_f(dev: Int, x: local Ptr, w: local Ptr, o: local Ptr, rows: Int, dim: Int, eps: Float32): Void =
     c_raw_cu_rms_f(intToI32(dev), x, w, o, intToI32(rows), intToI32(dim), eps)
-def c_cu_rms_b(dev: Int, x: ScopedPtr, w: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, gw: ScopedPtr, rows: Int, dim: Int, eps: Float32): Void =
+def c_cu_rms_b(dev: Int, x: local Ptr, w: local Ptr, gy: local Ptr, gx: local Ptr, gw: local Ptr, rows: Int, dim: Int, eps: Float32): Void =
     c_raw_cu_rms_b(intToI32(dev), x, w, gy, gx, gw, intToI32(rows), intToI32(dim), eps)
-def c_cu_ln_f(dev: Int, x: ScopedPtr, w: ScopedPtr, b: ScopedPtr, o: ScopedPtr, rows: Int, dim: Int, eps: Float32): Void =
+def c_cu_ln_f(dev: Int, x: local Ptr, w: local Ptr, b: local Ptr, o: local Ptr, rows: Int, dim: Int, eps: Float32): Void =
     c_raw_cu_ln_f(intToI32(dev), x, w, b, o, intToI32(rows), intToI32(dim), eps)
-def c_cu_ln_b(dev: Int, x: ScopedPtr, w: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, gw: ScopedPtr, gb: ScopedPtr, rows: Int, dim: Int, eps: Float32): Void =
+def c_cu_ln_b(dev: Int, x: local Ptr, w: local Ptr, gy: local Ptr, gx: local Ptr, gw: local Ptr, gb: local Ptr, rows: Int, dim: Int, eps: Float32): Void =
     c_raw_cu_ln_b(intToI32(dev), x, w, gy, gx, gw, gb, intToI32(rows), intToI32(dim), eps)
-def c_cu_l2_f(dev: Int, x: ScopedPtr, o: ScopedPtr, rows: Int, dim: Int, eps: Float32): Void =
+def c_cu_l2_f(dev: Int, x: local Ptr, o: local Ptr, rows: Int, dim: Int, eps: Float32): Void =
     c_raw_cu_l2_f(intToI32(dev), x, o, intToI32(rows), intToI32(dim), eps)
-def c_cu_l2_b(dev: Int, x: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, rows: Int, dim: Int, eps: Float32): Void =
+def c_cu_l2_b(dev: Int, x: local Ptr, gy: local Ptr, gx: local Ptr, rows: Int, dim: Int, eps: Float32): Void =
     c_raw_cu_l2_b(intToI32(dev), x, gy, gx, intToI32(rows), intToI32(dim), eps)
-def c_cu_sm_f(dev: Int, x: ScopedPtr, o: ScopedPtr, rows: Int, cols: Int): Void =
+def c_cu_sm_f(dev: Int, x: local Ptr, o: local Ptr, rows: Int, cols: Int): Void =
     c_raw_cu_sm_f(intToI32(dev), x, o, intToI32(rows), intToI32(cols))
-def c_cu_sm_b(dev: Int, y: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, rows: Int, cols: Int): Void =
+def c_cu_sm_b(dev: Int, y: local Ptr, gy: local Ptr, gx: local Ptr, rows: Int, cols: Int): Void =
     c_raw_cu_sm_b(intToI32(dev), y, gy, gx, intToI32(rows), intToI32(cols))
-def c_cu_lse_f(dev: Int, x: ScopedPtr, o: ScopedPtr, rows: Int, cols: Int): Void =
+def c_cu_lse_f(dev: Int, x: local Ptr, o: local Ptr, rows: Int, cols: Int): Void =
     c_raw_cu_lse_f(intToI32(dev), x, o, intToI32(rows), intToI32(cols))
-def c_cu_lse_b(dev: Int, x: ScopedPtr, lse: ScopedPtr, gy: ScopedPtr, gx: ScopedPtr, rows: Int, cols: Int): Void =
+def c_cu_lse_b(dev: Int, x: local Ptr, lse: local Ptr, gy: local Ptr, gx: local Ptr, rows: Int, cols: Int): Void =
     c_raw_cu_lse_b(intToI32(dev), x, lse, gy, gx, intToI32(rows), intToI32(cols))
-def c_cu_ce_f(dev: Int, logits: ScopedPtr, targets: ScopedPtr, lseOut: ScopedPtr, validOut: ScopedPtr, rows: Int, vocab: Int, ignoreIdx: Int): Float =
+def c_cu_ce_f(dev: Int, logits: local Ptr, targets: local Ptr, lseOut: local Ptr, validOut: local Ptr, rows: Int, vocab: Int, ignoreIdx: Int): Float =
     c_raw_cu_ce_f(intToI32(dev), logits, targets, lseOut, validOut, intToI32(rows), intToI32(vocab), intToI32(ignoreIdx))
-def c_cu_ce_b(dev: Int, logits: ScopedPtr, lse: ScopedPtr, targets: ScopedPtr, gLoss: Float32, gl: ScopedPtr, rows: Int, vocab: Int, ignoreIdx: Int, valid: Int): Void =
+def c_cu_ce_b(dev: Int, logits: local Ptr, lse: local Ptr, targets: local Ptr, gLoss: Float32, gl: local Ptr, rows: Int, vocab: Int, ignoreIdx: Int, valid: Int): Void =
     c_raw_cu_ce_b(intToI32(dev), logits, lse, targets, gLoss, gl, intToI32(rows), intToI32(vocab), intToI32(ignoreIdx), intToI32(valid))
-def c_cu_emb_f(dev: Int, tab: ScopedPtr, ids: ScopedPtr, o: ScopedPtr, nIds: Int, dim: Int): Void =
+def c_cu_emb_f(dev: Int, tab: local Ptr, ids: local Ptr, o: local Ptr, nIds: Int, dim: Int): Void =
     c_raw_cu_emb_f(intToI32(dev), tab, ids, o, intToI32(nIds), intToI32(dim))
-def c_cu_emb_b(dev: Int, ids: ScopedPtr, gy: ScopedPtr, gtab: ScopedPtr, nIds: Int, vocab: Int, dim: Int): Void =
+def c_cu_emb_b(dev: Int, ids: local Ptr, gy: local Ptr, gtab: local Ptr, nIds: Int, vocab: Int, dim: Int): Void =
     c_raw_cu_emb_b(intToI32(dev), ids, gy, gtab, intToI32(nIds), intToI32(vocab), intToI32(dim))
-def c_cu_rope_f(dev: Int, x: ScopedPtr, o: ScopedPtr, b: Int, s: Int, h: Int, hd: Int, th: Float32): Void =
+def c_cu_rope_f(dev: Int, x: local Ptr, o: local Ptr, b: Int, s: Int, h: Int, hd: Int, th: Float32): Void =
     c_raw_cu_rope_f(intToI32(dev), x, o, intToI32(b), intToI32(s), intToI32(h), intToI32(hd), th)
-def c_cu_rope_b(dev: Int, gy: ScopedPtr, gx: ScopedPtr, b: Int, s: Int, h: Int, hd: Int, th: Float32): Void =
+def c_cu_rope_b(dev: Int, gy: local Ptr, gx: local Ptr, b: Int, s: Int, h: Int, hd: Int, th: Float32): Void =
     c_raw_cu_rope_b(intToI32(dev), gy, gx, intToI32(b), intToI32(s), intToI32(h), intToI32(hd), th)
-def c_cu_t2d(dev: Int, x: ScopedPtr, o: ScopedPtr, r: Int, c: Int): Void =
+def c_cu_t2d(dev: Int, x: local Ptr, o: local Ptr, r: Int, c: Int): Void =
     c_raw_cu_t2d(intToI32(dev), x, o, intToI32(r), intToI32(c))
-def c_cu_t0213(dev: Int, x: ScopedPtr, o: ScopedPtr, d0: Int, d1: Int, d2: Int, d3: Int): Void =
+def c_cu_t0213(dev: Int, x: local Ptr, o: local Ptr, d0: Int, d1: Int, d2: Int, d3: Int): Void =
     c_raw_cu_t0213(intToI32(dev), x, o, intToI32(d0), intToI32(d1), intToI32(d2), intToI32(d3))
-def c_cu_causal(dev: Int, s: ScopedPtr, bh: Int, seq: Int): Void =
+def c_cu_causal(dev: Int, s: local Ptr, bh: Int, seq: Int): Void =
     c_raw_cu_causal(intToI32(dev), s, intToI32(bh), intToI32(seq))
-def c_cu_randn(dev: Int, dst: ScopedPtr, n: Int64, seed: Int64, std: Float32): Void =
+def c_cu_randn(dev: Int, dst: local Ptr, n: Int64, seed: Int64, std: Float32): Void =
     c_raw_cu_randn(intToI32(dev), dst, n, seed, std)
 def c_cu_adamw(
-    dev: Int, p: ScopedPtr, g: ScopedPtr, m: ScopedPtr, v: ScopedPtr,
-    po: ScopedPtr, mo: ScopedPtr, vo: ScopedPtr, n: Int64,
+    dev: Int, p: local Ptr, g: local Ptr, m: local Ptr, v: local Ptr,
+    po: local Ptr, mo: local Ptr, vo: local Ptr, n: Int64,
     lr: Float32, b1: Float32, b2: Float32, eps: Float32, wd: Float32, bc1: Float32, bc2: Float32
 ): Void = c_raw_cu_adamw(intToI32(dev), p, g, m, v, po, mo, vo, n, lr, b1, b2, eps, wd, bc1, bc2)
 def c_cu_adamw_batch_run(
@@ -232,25 +233,25 @@ def c_cu_adamw_batch_run(
 ): Void = c_raw_cu_adamw_batch_run(intToI32(dev), lr, b1, b2, eps, wd, bc1, bc2)
 def c_cu_jit_available(): Int = i32ToInt(c_raw_cu_jit_available())
 def c_cu_jit_compile(dev: Int, src: String, fnName: String): Option Ptr = c_raw_cu_jit_compile(intToI32(dev), src, fnName)
-def c_cu_jit_launch_run(dev: Int, fn: Ptr, out: ScopedPtr, n: Int): Int = i32ToInt(c_raw_cu_jit_launch_run(intToI32(dev), fn, out, intToI32(n)))
+def c_cu_jit_launch_run(dev: Int, fn: Ptr, out: local Ptr, n: Int): Int = i32ToInt(c_raw_cu_jit_launch_run(intToI32(dev), fn, out, intToI32(n)))
 def c_cu_gradclip_batch_run(dev: Int, maxNorm: Float32): Void = c_raw_cu_gradclip_batch_run(intToI32(dev), maxNorm)
 def c_cu_compute_cap(dev: Int): Int = i32ToInt(c_raw_cu_compute_cap(intToI32(dev)))
 def c_cu_bf16_native_supported(dev: Int): Int = i32ToInt(c_raw_cu_bf16_native_supported(intToI32(dev)))
 def c_cu_fp8_supported(dev: Int): Int = i32ToInt(c_raw_cu_fp8_supported(intToI32(dev)))
 def c_cu_fp8_last_used_native(dev: Int): Int = i32ToInt(c_raw_cu_fp8_last_used_native(intToI32(dev)))
-def c_cu_f32_to_bf16(dev: Int, src: ScopedPtr, dst: ScopedPtr, n: Int64): Int = i32ToInt(c_raw_cu_f32_to_bf16(intToI32(dev), src, dst, n))
-def c_cu_bf16_to_f32(dev: Int, src: ScopedPtr, dst: ScopedPtr, n: Int64): Int = i32ToInt(c_raw_cu_bf16_to_f32(intToI32(dev), src, dst, n))
-def c_cu_gemm_nt_bf16(dev: Int, m: Int, n: Int, k: Int, x: ScopedPtr, w: ScopedPtr, out: ScopedPtr): Int =
+def c_cu_f32_to_bf16(dev: Int, src: local Ptr, dst: local Ptr, n: Int64): Int = i32ToInt(c_raw_cu_f32_to_bf16(intToI32(dev), src, dst, n))
+def c_cu_bf16_to_f32(dev: Int, src: local Ptr, dst: local Ptr, n: Int64): Int = i32ToInt(c_raw_cu_bf16_to_f32(intToI32(dev), src, dst, n))
+def c_cu_gemm_nt_bf16(dev: Int, m: Int, n: Int, k: Int, x: local Ptr, w: local Ptr, out: local Ptr): Int =
     i32ToInt(c_raw_cu_gemm_nt_bf16(intToI32(dev), intToI32(m), intToI32(n), intToI32(k), x, w, out))
-def c_cu_gemm_nn_bf16(dev: Int, m: Int, n: Int, k: Int, x: ScopedPtr, w: ScopedPtr, out: ScopedPtr): Int =
+def c_cu_gemm_nn_bf16(dev: Int, m: Int, n: Int, k: Int, x: local Ptr, w: local Ptr, out: local Ptr): Int =
     i32ToInt(c_raw_cu_gemm_nn_bf16(intToI32(dev), intToI32(m), intToI32(n), intToI32(k), x, w, out))
-def c_cu_quantize_fp8_e4m3(dev: Int, src: ScopedPtr, dst: ScopedPtr, scaleDev: ScopedPtr, n: Int64): Int =
+def c_cu_quantize_fp8_e4m3(dev: Int, src: local Ptr, dst: local Ptr, scaleDev: local Ptr, n: Int64): Int =
     i32ToInt(c_raw_cu_quantize_fp8_e4m3(intToI32(dev), src, dst, scaleDev, n))
-def c_cu_bf16_to_fp8_e4m3(dev: Int, src: ScopedPtr, dst: ScopedPtr, scaleDev: ScopedPtr, n: Int64): Int =
+def c_cu_bf16_to_fp8_e4m3(dev: Int, src: local Ptr, dst: local Ptr, scaleDev: local Ptr, n: Int64): Int =
     i32ToInt(c_raw_cu_bf16_to_fp8_e4m3(intToI32(dev), src, dst, scaleDev, n))
-def c_cu_dequantize_fp8_e4m3(dev: Int, src: ScopedPtr, scaleDev: ScopedPtr, dst: ScopedPtr, n: Int64): Int =
+def c_cu_dequantize_fp8_e4m3(dev: Int, src: local Ptr, scaleDev: local Ptr, dst: local Ptr, n: Int64): Int =
     i32ToInt(c_raw_cu_dequantize_fp8_e4m3(intToI32(dev), src, scaleDev, dst, n))
-def c_cu_gemm_nt_fp8(dev: Int, m: Int, n: Int, k: Int, x: ScopedPtr, w: ScopedPtr, wScaleDev: ScopedPtr, out: ScopedPtr): Int =
+def c_cu_gemm_nt_fp8(dev: Int, m: Int, n: Int, k: Int, x: local Ptr, w: local Ptr, wScaleDev: local Ptr, out: local Ptr): Int =
     i32ToInt(c_raw_cu_gemm_nt_fp8(intToI32(dev), intToI32(m), intToI32(n), intToI32(k), x, w, wScaleDev, out))
 
 // ============================================================================
@@ -344,9 +345,9 @@ pub def cudaSoftmaxBwd(dev: Int, y: ForeignPtr, gy: ForeignPtr, gx: ForeignPtr, 
 pub def cudaLogSumExpFwd(dev: Int, x: ForeignPtr, o: ForeignPtr, rows: Int, cols: Int): Void = c_cu_lse_f(dev, x, o, rows, cols)
 pub def cudaLogSumExpBwd(dev: Int, x: ForeignPtr, lse: ForeignPtr, gy: ForeignPtr, gx: ForeignPtr, rows: Int, cols: Int): Void = c_cu_lse_b(dev, x, lse, gy, gx, rows, cols)
 pub def cudaCrossEntropyFwd(dev: Int, logits: ForeignPtr, targets: ForeignPtr, lseOut: ForeignPtr, rows: Int, vocab: Int, ignoreIdx: Int): (Float, Int) =
-    withCudaLock(() -> withAlloca(4, (vp) -> {
+    withCudaLock(() -> sys.ffi.withStack(4, (vp) -> {
         let loss = c_cu_ce_f(dev, logits, targets, lseOut, vp, rows, vocab, ignoreIdx);
-        let valid = scopedPtrReadI32Le(vp, 0);
+        let valid = sys.ffi.readI32Le(vp, 0);
         (loss, valid)
     }))
 pub def cudaCrossEntropyBwd(dev: Int, logits: ForeignPtr, lse: ForeignPtr, targets: ForeignPtr, gLoss: Float, gl: ForeignPtr, rows: Int, vocab: Int, ignoreIdx: Int, valid: Int): Void =
