@@ -4,7 +4,8 @@
 use sys.ffi
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
-use std.list.{listRev, listMap}
+use std.list.listRev
+use std.control.map
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet, vecToList}
 use std.map.{Map, mapNew, mapInsert, mapGet}
 use std.str.intToStr
@@ -188,7 +189,7 @@ pub def (StateDict m) => saveSafetensors(path: String, model: m): Result Int Str
                 let startOff = cellGet(offset);
                 let endOff = startOff + nbytes;
                 cellSet(offset, endOff);
-                let shVals = listMap(ht.shape, (d) -> i64Val(intToI64(d)));
+                let shVals = map(ht.shape, (d) -> i64Val(intToI64(d)));
                 let metaObj = object([
                     ("dtype", strVal("F32")),
                     ("shape", array(shVals)),

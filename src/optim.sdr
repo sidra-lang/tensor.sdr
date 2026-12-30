@@ -2,7 +2,7 @@
 // orthogonalization for 2D matrices + AdamW for 1D/embeddings), and grad clipping.
 
 use std.option.{Some, None}
-use std.list.listLen
+use std.control.len
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet}
 use tensor.backend.{devId}
 use tensor.tensor.{Tensor, zerosLike, allocTensorOn, dimAt, adamwStepRaw, detach, isMetal, isCuda}
@@ -307,7 +307,7 @@ pub def (Params m) => muonStep(cfg: MuonConfig, st: MuonState m, model: m, grads
             let tF = floatToF32(intToFloat(nextStep));
             let bc2 = 1.0 - f32ToFloat(mathPowF32(floatToF32(0.999), tF));
             let updates = zipParams((b: Tensor, v: Tensor) -> {
-                if (listLen(b.shape) == 2 && dimAt(b.shape, 0) >= 2 && dimAt(b.shape, 1) >= 2) {
+                if (len(b.shape) == 2 && dimAt(b.shape, 0) >= 2 && dimAt(b.shape, 1) >= 2) {
                     let ortho = newtonSchulz5(b, nsSteps);
                     let r = intToFloat(dimAt(b.shape, 0));
                     let c = intToFloat(dimAt(b.shape, 1));
