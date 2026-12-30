@@ -2,7 +2,7 @@
 
 Functional, zero-boilerplate Deep Learning framework for **Sidra**.
 
-- **Plain ADTs as Models**: `data Linear : Params, StateDict { weight: Tensor, bias: Option Tensor }` — zero `Mk*`, zero proc-macros, zero `.grad` / `zero_grad()`.
+- **Plain ADTs as Models**: `data Linear { weight: Tensor, bias: Option Tensor } : Params, StateDict` — zero `Mk*`, zero proc-macros, zero `.grad` / `zero_grad()`.
 - **Local-Tape Reverse-Mode AD & Activation Checkpointing**: `valueAndGrad(model, lossFn)`, `customVjp` hook, and `checkpoint(x, fn)` for $O(\sqrt{L})$ activation memory.
 - **Shape-Agnostic, Scalar-Lifted JIT Kernel Fusion (`src/jit.sdr`)**: `jit1` / `jit2` / `jit3` trace elementwise chains into a compact DAG, lift all scalar constants into a runtime buffer, and emit a single fused Metal MSL (or CUDA NVRTC) kernel cached by topology signature — **0 recompilations when shape or scalar hyperparameters change**.
 - **Zero-C macOS Stack (Pure Sidra CPU + Metal/MPS GPU)**:
