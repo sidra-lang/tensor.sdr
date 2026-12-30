@@ -17,312 +17,312 @@ use tensor.ad.{Params, mapParams, zipParams, collectParams, gradNorm}
 // ============================================================================
 
 pub def (Params m) => clipGradNorm(grads: m, maxNorm: Float): m = {
-    let gVec = vecNew();
-    collectParams(grads, gVec);
-    let n = vecLen(gVec);
-    let allSameCuda = cellNew(n > 0);
-    let cuDev = cellNew(-1);
-    let chk = cellNew(0);
-    while (cellGet(chk) < n && cellGet(allSameCuda)) {
-        match vecGet(gVec, cellGet(chk)) {
-            Some(g) -> if (isCuda(g.device)) {
-                let d = devId(g.device);
-                if (cellGet(cuDev) < 0) cellSet(cuDev, d)
-                else if (cellGet(cuDev) != d) cellSet(allSameCuda, false)
-                else ()
-            } else cellSet(allSameCuda, false),
-            None -> cellSet(allSameCuda, false),
-        };
-        cellSet(chk, cellGet(chk) + 1)
+  let gVec = vecNew();
+  collectParams(grads, gVec);
+  let n = vecLen(gVec);
+  let allSameCuda = cellNew(n > 0);
+  let cuDev = cellNew(-1);
+  let chk = cellNew(0);
+  while (cellGet(chk) < n && cellGet(allSameCuda)) {
+    match vecGet(gVec, cellGet(chk)) {
+      Some(g) -> if (isCuda(g.device)) {
+        let d = devId(g.device);
+        if (cellGet(cuDev) < 0) cellSet(cuDev, d)
+        else if (cellGet(cuDev) != d) cellSet(allSameCuda, false)
+        else ()
+      } else cellSet(allSameCuda, false),
+      None -> cellSet(allSameCuda, false),
     };
-    if (cellGet(allSameCuda)) {
-        let outVec = vecNew();
-        let gBufs = vecNew();
-        let gOutBufs = vecNew();
-        let numels = vecNew();
-        let iAlloc = cellNew(0);
-        while (cellGet(iAlloc) < n) {
-            match vecGet(gVec, cellGet(iAlloc)) {
-                Some(g) -> {
-                    let gOut = allocTensorOn(g.shape, g.device);
-                    vecPush(outVec, gOut);
-                    vecPush(gBufs, g.buf);
-                    vecPush(gOutBufs, gOut.buf);
-                    vecPush(numels, g.numel)
-                },
-                None -> (),
-            };
-            cellSet(iAlloc, cellGet(iAlloc) + 1)
-        };
-        cudaGradClipBatchApply(cellGet(cuDev), gBufs, gOutBufs, numels, maxNorm);
-        rebuildFromVec(grads, outVec)
-    } else {
-        let gn = gradNorm(grads);
-        if (gn > maxNorm && gn > 0.0) {
-            let s = maxNorm / (gn + 1.0e-6);
-            mapParams((g) -> scale(detach(g), s), grads)
-        } else grads
-    }
+    cellSet(chk, cellGet(chk) + 1)
+  };
+  if (cellGet(allSameCuda)) {
+    let outVec = vecNew();
+    let gBufs = vecNew();
+    let gOutBufs = vecNew();
+    let numels = vecNew();
+    let iAlloc = cellNew(0);
+    while (cellGet(iAlloc) < n) {
+      match vecGet(gVec, cellGet(iAlloc)) {
+        Some(g) -> {
+          let gOut = allocTensorOn(g.shape, g.device);
+          vecPush(outVec, gOut);
+          vecPush(gBufs, g.buf);
+          vecPush(gOutBufs, gOut.buf);
+          vecPush(numels, g.numel)
+        },
+        None -> (),
+      };
+      cellSet(iAlloc, cellGet(iAlloc) + 1)
+    };
+    cudaGradClipBatchApply(cellGet(cuDev), gBufs, gOutBufs, numels, maxNorm);
+    rebuildFromVec(grads, outVec)
+  } else {
+    let gn = gradNorm(grads);
+    if (gn > maxNorm && gn > 0.0) {
+      let s = maxNorm / (gn + 1.0e-6);
+      mapParams((g) -> scale(detach(g), s), grads)
+    } else grads
+  }
 }
 
 pub verified def cosineLr(step: Int, warmupSteps: Int, totalSteps: Int, maxLr: Float, minLr: Float): Float =
-    if (step < warmupSteps && warmupSteps > 0) {
-        maxLr * intToFloat(step + 1) / intToFloat(warmupSteps)
-    } else if (step >= totalSteps) {
-        minLr
-    } else {
-        let denom = intToFloat(if (totalSteps > warmupSteps) totalSteps - warmupSteps else 1);
-        let progress = intToFloat(step - warmupSteps) / denom;
-        let cs = f32ToFloat(mathCosF32(floatToF32(3.141592653589793 * progress)));
-        minLr + 0.5 * (maxLr - minLr) * (1.0 + cs)
-    }
+  if (step < warmupSteps && warmupSteps > 0) {
+    maxLr * intToFloat(step + 1) / intToFloat(warmupSteps)
+  } else if (step >= totalSteps) {
+    minLr
+  } else {
+    let denom = intToFloat(if (totalSteps > warmupSteps) totalSteps - warmupSteps else 1);
+    let progress = intToFloat(step - warmupSteps) / denom;
+    let cs = f32ToFloat(mathCosF32(floatToF32(3.141592653589793 * progress)));
+    minLr + 0.5 * (maxLr - minLr) * (1.0 + cs)
+  }
 
 pub def (Params m) => sgdStep(lr: Float, weightDecay: Float, model: m, grads: m): m =
-    zipParams((p, g) -> {
-        let decayed = scale(detach(p), 1.0 - lr * weightDecay);
-        add(decayed, scale(detach(g), -lr))
-    }, model, grads)
+  zipParams((p, g) -> {
+    let decayed = scale(detach(p), 1.0 - lr * weightDecay);
+    add(decayed, scale(detach(g), -lr))
+  }, model, grads)
 
 // ============================================================================
 // AdamW (pure functional `(cfg, state, model, grads) -> (newModel, newState)`)
 // ============================================================================
 
 pub data AdamWConfig {
-    lr: Float,
-    beta1: Float,
-    beta2: Float,
-    eps: Float,
-    weightDecay: Float,
+  lr: Float,
+  beta1: Float,
+  beta2: Float,
+  eps: Float,
+  weightDecay: Float,
 }
 
 pub verified def defaultAdamW(lr: Float): AdamWConfig =
-    AdamWConfig { lr: lr, beta1: 0.9, beta2: 0.999, eps: 1.0e-8, weightDecay: 0.01 }
+  AdamWConfig { lr: lr, beta1: 0.9, beta2: 0.999, eps: 1.0e-8, weightDecay: 0.01 }
 
 pub data AdamWState m {
-    step: Int,
-    m1: m,
-    m2: m,
+  step: Int,
+  m1: m,
+  m2: m,
 }
 
 pub def (Params m) => adamwInit(model: m): AdamWState m =
-    AdamWState {
-        step: 0,
-        m1: mapParams((t) -> zerosLike(t), model),
-        m2: mapParams((t) -> zerosLike(t), model),
-    }
+  AdamWState {
+    step: 0,
+    m1: mapParams((t) -> zerosLike(t), model),
+    m2: mapParams((t) -> zerosLike(t), model),
+  }
 
 def (Params m) => rebuildFromVec(template: m, vec: Vec Tensor): m = {
-    let idx = cellNew(0);
-    mapParams((orig: Tensor) -> {
-        let i = cellGet(idx);
-        cellSet(idx, i + 1);
-        match vecGet(vec, i) {
-            Some(t) -> t,
-            None -> orig,
-        }
-    }, template)
+  let idx = cellNew(0);
+  mapParams((orig: Tensor) -> {
+    let i = cellGet(idx);
+    cellSet(idx, i + 1);
+    match vecGet(vec, i) {
+      Some(t) -> t,
+      None -> orig,
+    }
+  }, template)
 }
 
 // Fused single-pass AdamW across all model parameters (zero intermediate tensors!)
 pub def (Params m) => adamwStep(cfg: AdamWConfig, st: AdamWState m, model: m, grads: m): (m, AdamWState m) =
-    match (cfg, st) {
-        (AdamWConfig { lr: lr, beta1: beta1, beta2: beta2, eps: eps, weightDecay: wd },
-         AdamWState { step: curStep, m1: stM1, m2: stM2 }) -> {
-            let nextStep = curStep + 1;
-            let tF = floatToF32(intToFloat(nextStep));
-            let bc1 = floatToF32(1.0 - f32ToFloat(mathPowF32(floatToF32(beta1), tF)));
-            let bc2 = floatToF32(1.0 - f32ToFloat(mathPowF32(floatToF32(beta2), tF)));
-            let lr32 = floatToF32(lr);
-            let b132 = floatToF32(beta1);
-            let b232 = floatToF32(beta2);
-            let eps32 = floatToF32(eps);
-            let wd32 = floatToF32(wd);
+  match (cfg, st) {
+    (AdamWConfig { lr: lr, beta1: beta1, beta2: beta2, eps: eps, weightDecay: wd },
+      AdamWState { step: curStep, m1: stM1, m2: stM2 }) -> {
+      let nextStep = curStep + 1;
+      let tF = floatToF32(intToFloat(nextStep));
+      let bc1 = floatToF32(1.0 - f32ToFloat(mathPowF32(floatToF32(beta1), tF)));
+      let bc2 = floatToF32(1.0 - f32ToFloat(mathPowF32(floatToF32(beta2), tF)));
+      let lr32 = floatToF32(lr);
+      let b132 = floatToF32(beta1);
+      let b232 = floatToF32(beta2);
+      let eps32 = floatToF32(eps);
+      let wd32 = floatToF32(wd);
 
-            let pVec = vecNew();
-            let gVec = vecNew();
-            let mVec = vecNew();
-            let vVec = vecNew();
-            collectParams(model, pVec);
-            collectParams(grads, gVec);
-            collectParams(stM1, mVec);
-            collectParams(stM2, vVec);
+      let pVec = vecNew();
+      let gVec = vecNew();
+      let mVec = vecNew();
+      let vVec = vecNew();
+      collectParams(model, pVec);
+      collectParams(grads, gVec);
+      collectParams(stM1, mVec);
+      collectParams(stM2, vVec);
 
-            let n = vecLen(pVec);
-            let pOutVec = vecNew();
-            let mOutVec = vecNew();
-            let vOutVec = vecNew();
+      let n = vecLen(pVec);
+      let pOutVec = vecNew();
+      let mOutVec = vecNew();
+      let vOutVec = vecNew();
 
-            // Check if all parameters live on the same CUDA device -> single multi-tensor launch!
-            let allSameCuda = cellNew(n > 0);
-            let cuDev = cellNew(-1);
-            let chk = cellNew(0);
-            while (cellGet(chk) < n && cellGet(allSameCuda)) {
-                match vecGet(pVec, cellGet(chk)) {
-                    Some(p) -> if (isCuda(p.device)) {
-                        let d = devId(p.device);
-                        if (cellGet(cuDev) < 0) cellSet(cuDev, d)
-                        else if (cellGet(cuDev) != d) cellSet(allSameCuda, false)
-                        else ()
-                    } else cellSet(allSameCuda, false),
-                    None -> cellSet(allSameCuda, false),
-                };
-                cellSet(chk, cellGet(chk) + 1)
-            };
+      // Check if all parameters live on the same CUDA device -> single multi-tensor launch!
+      let allSameCuda = cellNew(n > 0);
+      let cuDev = cellNew(-1);
+      let chk = cellNew(0);
+      while (cellGet(chk) < n && cellGet(allSameCuda)) {
+        match vecGet(pVec, cellGet(chk)) {
+          Some(p) -> if (isCuda(p.device)) {
+            let d = devId(p.device);
+            if (cellGet(cuDev) < 0) cellSet(cuDev, d)
+            else if (cellGet(cuDev) != d) cellSet(allSameCuda, false)
+            else ()
+          } else cellSet(allSameCuda, false),
+          None -> cellSet(allSameCuda, false),
+        };
+        cellSet(chk, cellGet(chk) + 1)
+      };
 
-            if (cellGet(allSameCuda) && n > 1) {
-                let pBufs = vecNew();
-                let gBufs = vecNew();
-                let mBufs = vecNew();
-                let vBufs = vecNew();
-                let pOutBufs = vecNew();
-                let mOutBufs = vecNew();
-                let vOutBufs = vecNew();
-                let numels = vecNew();
-                let iAlloc = cellNew(0);
-                while (cellGet(iAlloc) < n) {
-                    let idx = cellGet(iAlloc);
-                    match (vecGet(pVec, idx), vecGet(gVec, idx), vecGet(mVec, idx), vecGet(vVec, idx)) {
-                        (Some(p), Some(g), Some(m), Some(v)) -> {
-                            let pOut = allocTensorOn(p.shape, p.device);
-                            let mOut = allocTensorOn(m.shape, m.device);
-                            let vOut = allocTensorOn(v.shape, v.device);
-                            vecPush(pOutVec, pOut);
-                            vecPush(mOutVec, mOut);
-                            vecPush(vOutVec, vOut);
-                            vecPush(pBufs, p.buf);
-                            vecPush(gBufs, g.buf);
-                            vecPush(mBufs, m.buf);
-                            vecPush(vBufs, v.buf);
-                            vecPush(pOutBufs, pOut.buf);
-                            vecPush(mOutBufs, mOut.buf);
-                            vecPush(vOutBufs, vOut.buf);
-                            vecPush(numels, p.numel)
-                        },
-                        _ -> (),
-                    };
-                    cellSet(iAlloc, idx + 1)
-                };
-                cudaAdamwBatchApply(
-                    cellGet(cuDev), pBufs, gBufs, mBufs, vBufs, pOutBufs, mOutBufs, vOutBufs, numels,
-                    lr32, b132, b232, eps32, wd32, bc1, bc2
-                )
-            } else {
-                let i = cellNew(0);
-                while (cellGet(i) < n) {
-                    let idx = cellGet(i);
-                    match (vecGet(pVec, idx), vecGet(gVec, idx), vecGet(mVec, idx), vecGet(vVec, idx)) {
-                        (Some(p), Some(g), Some(m), Some(v)) -> {
-                            let pOut = allocTensorOn(p.shape, p.device);
-                            let mOut = allocTensorOn(m.shape, m.device);
-                            let vOut = allocTensorOn(v.shape, v.device);
-                            if (isCuda(p.device)) {
-                                cudaAdamwStep(devId(p.device), p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel, lr32, b132, b232, eps32, wd32, bc1, bc2)
-                            } else if (isMetal(p.device)) {
-                                metalAdamwStep(p.gpuBuf, g.gpuBuf, m.gpuBuf, v.gpuBuf, pOut.gpuBuf, mOut.gpuBuf, vOut.gpuBuf, p.numel, lr32, b132, b232, eps32, wd32, bc1, bc2)
-                            } else {
-                                cpuAdamwStep(p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel, lr32, b132, b232, eps32, wd32, bc1, bc2)
-                            };
-                            vecPush(pOutVec, pOut);
-                            vecPush(mOutVec, mOut);
-                            vecPush(vOutVec, vOut)
-                        },
-                        _ -> (),
-                    };
-                    cellSet(i, idx + 1)
-                }
-            };
+      if (cellGet(allSameCuda) && n > 1) {
+        let pBufs = vecNew();
+        let gBufs = vecNew();
+        let mBufs = vecNew();
+        let vBufs = vecNew();
+        let pOutBufs = vecNew();
+        let mOutBufs = vecNew();
+        let vOutBufs = vecNew();
+        let numels = vecNew();
+        let iAlloc = cellNew(0);
+        while (cellGet(iAlloc) < n) {
+          let idx = cellGet(iAlloc);
+          match (vecGet(pVec, idx), vecGet(gVec, idx), vecGet(mVec, idx), vecGet(vVec, idx)) {
+            (Some(p), Some(g), Some(m), Some(v)) -> {
+              let pOut = allocTensorOn(p.shape, p.device);
+              let mOut = allocTensorOn(m.shape, m.device);
+              let vOut = allocTensorOn(v.shape, v.device);
+              vecPush(pOutVec, pOut);
+              vecPush(mOutVec, mOut);
+              vecPush(vOutVec, vOut);
+              vecPush(pBufs, p.buf);
+              vecPush(gBufs, g.buf);
+              vecPush(mBufs, m.buf);
+              vecPush(vBufs, v.buf);
+              vecPush(pOutBufs, pOut.buf);
+              vecPush(mOutBufs, mOut.buf);
+              vecPush(vOutBufs, vOut.buf);
+              vecPush(numels, p.numel)
+            },
+            _ -> (),
+          };
+          cellSet(iAlloc, idx + 1)
+        };
+        cudaAdamwBatchApply(
+          cellGet(cuDev), pBufs, gBufs, mBufs, vBufs, pOutBufs, mOutBufs, vOutBufs, numels,
+          lr32, b132, b232, eps32, wd32, bc1, bc2
+        )
+      } else {
+        let i = cellNew(0);
+        while (cellGet(i) < n) {
+          let idx = cellGet(i);
+          match (vecGet(pVec, idx), vecGet(gVec, idx), vecGet(mVec, idx), vecGet(vVec, idx)) {
+            (Some(p), Some(g), Some(m), Some(v)) -> {
+              let pOut = allocTensorOn(p.shape, p.device);
+              let mOut = allocTensorOn(m.shape, m.device);
+              let vOut = allocTensorOn(v.shape, v.device);
+              if (isCuda(p.device)) {
+                cudaAdamwStep(devId(p.device), p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel, lr32, b132, b232, eps32, wd32, bc1, bc2)
+              } else if (isMetal(p.device)) {
+                metalAdamwStep(p.gpuBuf, g.gpuBuf, m.gpuBuf, v.gpuBuf, pOut.gpuBuf, mOut.gpuBuf, vOut.gpuBuf, p.numel, lr32, b132, b232, eps32, wd32, bc1, bc2)
+              } else {
+                cpuAdamwStep(p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel, lr32, b132, b232, eps32, wd32, bc1, bc2)
+              };
+              vecPush(pOutVec, pOut);
+              vecPush(mOutVec, mOut);
+              vecPush(vOutVec, vOut)
+            },
+            _ -> (),
+          };
+          cellSet(i, idx + 1)
+        }
+      };
 
-            let newModel = rebuildFromVec(model, pOutVec);
-            let newM1 = rebuildFromVec(stM1, mOutVec);
-            let newM2 = rebuildFromVec(stM2, vOutVec);
-            (newModel, AdamWState { step: nextStep, m1: newM1, m2: newM2 })
-        },
-    }
+      let newModel = rebuildFromVec(model, pOutVec);
+      let newM1 = rebuildFromVec(stM1, mOutVec);
+      let newM2 = rebuildFromVec(stM2, vOutVec);
+      (newModel, AdamWState { step: nextStep, m1: newM1, m2: newM2 })
+    },
+  }
 
 // ============================================================================
 // Muon (Momentum Orthogonalized by Newton-Schulz 5-step)
 // ============================================================================
 
 pub data MuonConfig {
-    lr: Float,
-    momentum: Float,
-    weightDecay: Float,
-    nsSteps: Int,
-    auxLr: Float,
+  lr: Float,
+  momentum: Float,
+  weightDecay: Float,
+  nsSteps: Int,
+  auxLr: Float,
 }
 
 pub verified def defaultMuon(lr: Float): MuonConfig
-    ensures r -> r.nsSteps == 5
+  ensures r -> r.nsSteps == 5
 =
-    MuonConfig { lr: lr, momentum: 0.95, weightDecay: 0.01, nsSteps: 5, auxLr: lr * 0.2 }
+  MuonConfig { lr: lr, momentum: 0.95, weightDecay: 0.01, nsSteps: 5, auxLr: lr * 0.2 }
 
 pub data MuonState m {
-    step: Int,
-    buf: m,
-    v2: m,
+  step: Int,
+  buf: m,
+  v2: m,
 }
 
 pub def (Params m) => muonInit(model: m): MuonState m =
-    MuonState {
-        step: 0,
-        buf: mapParams((t) -> zerosLike(t), model),
-        v2: mapParams((t) -> zerosLike(t), model),
-    }
+  MuonState {
+    step: 0,
+    buf: mapParams((t) -> zerosLike(t), model),
+    v2: mapParams((t) -> zerosLike(t), model),
+  }
 
 // Quintic Newton-Schulz iteration (Keller Jordan Muon coefficients):
 //   X <- a*X + (b*A + c*A^2)*X, where A = X @ X^T
 pub def newtonSchulz5(g: Tensor, steps: Int): Tensor = {
-    let rows = dimAt(g.shape, 0);
-    let cols = dimAt(g.shape, 1);
-    let tall = rows > cols;
-    let x0 = if (tall) transpose2d(detach(g)) else detach(g);
-    let norm = l2NormFloat(x0) + 1.0e-7;
-    let x = cellNew(scale(x0, 1.0 / norm));
-    let a = 3.4445;
-    let b = -4.7750;
-    let c = 2.0315;
-    let i = cellNew(0);
-    while (cellGet(i) < steps) {
-        let cur = cellGet(x);
-        let aMat = matmul(cur, transpose2d(cur));
-        let a2 = matmul(aMat, aMat);
-        let bMat = add(scale(aMat, b), scale(a2, c));
-        cellSet(x, add(scale(cur, a), matmul(bMat, cur)));
-        cellSet(i, cellGet(i) + 1)
-    };
-    let res = cellGet(x);
-    if (tall) transpose2d(res) else res
+  let rows = dimAt(g.shape, 0);
+  let cols = dimAt(g.shape, 1);
+  let tall = rows > cols;
+  let x0 = if (tall) transpose2d(detach(g)) else detach(g);
+  let norm = l2NormFloat(x0) + 1.0e-7;
+  let x = cellNew(scale(x0, 1.0 / norm));
+  let a = 3.4445;
+  let b = -4.7750;
+  let c = 2.0315;
+  let i = cellNew(0);
+  while (cellGet(i) < steps) {
+    let cur = cellGet(x);
+    let aMat = matmul(cur, transpose2d(cur));
+    let a2 = matmul(aMat, aMat);
+    let bMat = add(scale(aMat, b), scale(a2, c));
+    cellSet(x, add(scale(cur, a), matmul(bMat, cur)));
+    cellSet(i, cellGet(i) + 1)
+  };
+  let res = cellGet(x);
+  if (tall) transpose2d(res) else res
 }
 
 pub def (Params m) => muonStep(cfg: MuonConfig, st: MuonState m, model: m, grads: m): (m, MuonState m) =
-    match (cfg, st) {
-        (MuonConfig { lr: lr, momentum: momentum, weightDecay: wd, nsSteps: nsSteps, auxLr: auxLr },
-         MuonState { step: curStep, buf: stBuf, v2: stV2 }) -> {
-            let nextStep = curStep + 1;
-            let newBuf = zipParams((b, g) -> add(scale(detach(b), momentum), detach(g)), stBuf, grads);
-            let newV2 = zipParams((v, g) -> {
-                let g2 = mul(detach(g), detach(g));
-                add(scale(detach(v), 0.999), scale(g2, 0.001))
-            }, stV2, grads);
-            let tF = floatToF32(intToFloat(nextStep));
-            let bc2 = 1.0 - f32ToFloat(mathPowF32(floatToF32(0.999), tF));
-            let updates = zipParams((b: Tensor, v: Tensor) -> {
-                if (len(b.shape) == 2 && dimAt(b.shape, 0) >= 2 && dimAt(b.shape, 1) >= 2) {
-                    let ortho = newtonSchulz5(b, nsSteps);
-                    let r = intToFloat(dimAt(b.shape, 0));
-                    let c = intToFloat(dimAt(b.shape, 1));
-                    let aspect = if (r > c) f32ToFloat(mathSqrtF32(floatToF32(r / c))) else 1.0;
-                    scale(ortho, -lr * aspect)
-                } else {
-                    let z = zerosLike(b);
-                    let (negDelta, _, _) = adamwStepRaw(z, z, b, v, auxLr, 1.0, 1.0, 1.0e-8, 0.0, 1.0, bc2);
-                    negDelta
-                }
-            }, newBuf, newV2);
-            let newModel = zipParams((p, upd) -> {
-                let decayed = scale(detach(p), 1.0 - lr * wd);
-                add(decayed, upd)
-            }, model, updates);
-            (newModel, MuonState { step: nextStep, buf: newBuf, v2: newV2 })
-        },
-    }
+  match (cfg, st) {
+    (MuonConfig { lr: lr, momentum: momentum, weightDecay: wd, nsSteps: nsSteps, auxLr: auxLr },
+      MuonState { step: curStep, buf: stBuf, v2: stV2 }) -> {
+      let nextStep = curStep + 1;
+      let newBuf = zipParams((b, g) -> add(scale(detach(b), momentum), detach(g)), stBuf, grads);
+      let newV2 = zipParams((v, g) -> {
+        let g2 = mul(detach(g), detach(g));
+        add(scale(detach(v), 0.999), scale(g2, 0.001))
+      }, stV2, grads);
+      let tF = floatToF32(intToFloat(nextStep));
+      let bc2 = 1.0 - f32ToFloat(mathPowF32(floatToF32(0.999), tF));
+      let updates = zipParams((b: Tensor, v: Tensor) -> {
+        if (len(b.shape) == 2 && dimAt(b.shape, 0) >= 2 && dimAt(b.shape, 1) >= 2) {
+          let ortho = newtonSchulz5(b, nsSteps);
+          let r = intToFloat(dimAt(b.shape, 0));
+          let c = intToFloat(dimAt(b.shape, 1));
+          let aspect = if (r > c) f32ToFloat(mathSqrtF32(floatToF32(r / c))) else 1.0;
+          scale(ortho, -lr * aspect)
+        } else {
+          let z = zerosLike(b);
+          let (negDelta, _, _) = adamwStepRaw(z, z, b, v, auxLr, 1.0, 1.0, 1.0e-8, 0.0, 1.0, bc2);
+          negDelta
+        }
+      }, newBuf, newV2);
+      let newModel = zipParams((p, upd) -> {
+        let decayed = scale(detach(p), 1.0 - lr * wd);
+        add(decayed, upd)
+      }, model, updates);
+      (newModel, MuonState { step: nextStep, buf: newBuf, v2: newV2 })
+    },
+  }

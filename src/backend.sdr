@@ -7,121 +7,121 @@ use std.option.{Option, Some, None}
 use tensor.cpu.{cpuFill, cpuScale}
 
 pub data Device {
-    Cpu,
-    Cuda(Int),
-    Metal(Int),
+  Cpu,
+  Cuda(Int),
+  Metal(Int),
 } : Eq
 
 pub verified def devKind(d: Device): Int
-    ensures r -> r >= 0 && r <= 2
+  ensures r -> r >= 0 && r <= 2
 = match d {
-    Cpu -> 0,
-    Cuda(_) -> 1,
-    Metal(_) -> 2,
+  Cpu -> 0,
+  Cuda(_) -> 1,
+  Metal(_) -> 2,
 }
 
 pub verified def devId(d: Device): Int
-    ensures r -> match d { Cpu -> r == 0, Cuda(i) -> r == i, Metal(i) -> r == i }
+  ensures r -> match d { Cpu -> r == 0, Cuda(i) -> r == i, Metal(i) -> r == i }
 = match d {
-    Cpu -> 0,
-    Cuda(i) -> i,
-    Metal(i) -> i,
+  Cpu -> 0,
+  Cuda(i) -> i,
+  Metal(i) -> i,
 }
 
 // Direct CBLAS standard ABI (`CblasRowMajor = 101`, `CblasNoTrans = 111`, `CblasTrans = 112`)
 extern noalloc "cblas_sgemm" def c_raw_cblas_sgemm(
-    order: Int32, transA: Int32, transB: Int32,
-    m: Int32, n: Int32, k: Int32,
-    alpha: Float32, a: local Ptr, lda: Int32,
-    b: local Ptr, ldb: Int32,
-    beta: Float32, c: local Ptr, ldc: Int32
+  order: Int32, transA: Int32, transB: Int32,
+  m: Int32, n: Int32, k: Int32,
+  alpha: Float32, a: local Ptr, lda: Int32,
+  b: local Ptr, ldb: Int32,
+  beta: Float32, c: local Ptr, ldc: Int32
 ): Void
 
 extern "dlopen" def c_raw_dlopen(path: String, flags: Int32): Option Ptr
 extern "dlclose" def c_raw_dlclose(h: Ptr): Int32
 
 def c_cblas_sgemm(
-    order: Int, transA: Int, transB: Int,
-    m: Int, n: Int, k: Int,
-    alpha: Float32, a: local Ptr, lda: Int,
-    b: local Ptr, ldb: Int,
-    beta: Float32, c: local Ptr, ldc: Int
+  order: Int, transA: Int, transB: Int,
+  m: Int, n: Int, k: Int,
+  alpha: Float32, a: local Ptr, lda: Int,
+  b: local Ptr, ldb: Int,
+  beta: Float32, c: local Ptr, ldc: Int
 ): Void = c_raw_cblas_sgemm(
-    intToI32(order), intToI32(transA), intToI32(transB),
-    intToI32(m), intToI32(n), intToI32(k),
-    alpha, a, intToI32(lda),
-    b, intToI32(ldb),
-    beta, c, intToI32(ldc)
+  intToI32(order), intToI32(transA), intToI32(transB),
+  intToI32(m), intToI32(n), intToI32(k),
+  alpha, a, intToI32(lda),
+  b, intToI32(ldb),
+  beta, c, intToI32(ldc)
 )
 
 def c_dlopen(path: String, flags: Int): Option Ptr = c_raw_dlopen(path, intToI32(flags))
 def c_dlclose(h: Ptr): Int = i32ToInt(c_raw_dlclose(h))
 
 def zeroOrScaleC(c: ForeignPtr, beta: Float32, total: Int): Void =
-    if (total <= 0) ()
-    else if (beta == floatToF32(0.0)) cpuFill(c, total, floatToF32(0.0))
-    else if (beta != floatToF32(1.0)) cpuScale(c, beta, c, total)
-    else ()
+  if (total <= 0) ()
+  else if (beta == floatToF32(0.0)) cpuFill(c, total, floatToF32(0.0))
+  else if (beta != floatToF32(1.0)) cpuScale(c, beta, c, total)
+  else ()
 
 pub def sgemmCpu(
-    transA: Bool, transB: Bool,
-    m: Int, n: Int, k: Int,
-    alpha: Float32, a: ForeignPtr, b: ForeignPtr,
-    beta: Float32, c: ForeignPtr
+  transA: Bool, transB: Bool,
+  m: Int, n: Int, k: Int,
+  alpha: Float32, a: ForeignPtr, b: ForeignPtr,
+  beta: Float32, c: ForeignPtr
 ): Void =
-    if (m <= 0 || n <= 0) ()
-    else if (k <= 0) zeroOrScaleC(c, beta, m * n)
-    else {
-        let ta = if (transA) 112 else 111;
-        let tb = if (transB) 112 else 111;
-        let lda = if (transA) m else k;
-        let ldb = if (transB) k else n;
-        c_cblas_sgemm(101, ta, tb, m, n, k, alpha, a, lda, b, ldb, beta, c, n)
-    }
+  if (m <= 0 || n <= 0) ()
+  else if (k <= 0) zeroOrScaleC(c, beta, m * n)
+  else {
+    let ta = if (transA) 112 else 111;
+    let tb = if (transB) 112 else 111;
+    let lda = if (transA) m else k;
+    let ldb = if (transB) k else n;
+    c_cblas_sgemm(101, ta, tb, m, n, k, alpha, a, lda, b, ldb, beta, c, n)
+  }
 
 pub def bgemmCpu(
-    batch: Int, transA: Bool, transB: Bool,
-    m: Int, n: Int, k: Int,
-    alpha: Float32, a: ForeignPtr, b: ForeignPtr,
-    beta: Float32, c: ForeignPtr
+  batch: Int, transA: Bool, transB: Bool,
+  m: Int, n: Int, k: Int,
+  alpha: Float32, a: ForeignPtr, b: ForeignPtr,
+  beta: Float32, c: ForeignPtr
 ): Void =
-    if (batch <= 0 || m <= 0 || n <= 0) ()
-    else if (k <= 0) zeroOrScaleC(c, beta, batch * m * n)
-    else {
-        let ta = if (transA) 112 else 111;
-        let tb = if (transB) 112 else 111;
-        let lda = if (transA) m else k;
-        let ldb = if (transB) k else n;
-        let strideA = m * k * 4;
-        let strideB = k * n * 4;
-        let strideC = m * n * 4;
-        withForeignPtr(a, (pa) ->
-            withForeignPtr(b, (pb) ->
-                withForeignPtr(c, (pc) -> {
-                    let i = cellNew(0);
-                    while (cellGet(i) < batch) {
-                        let bi = cellGet(i);
-                        c_cblas_sgemm(
-                            101, ta, tb, m, n, k,
-                            alpha,
-                            sys.ffi.offset(pa, bi * strideA), lda,
-                            sys.ffi.offset(pb, bi * strideB), ldb,
-                            beta,
-                            sys.ffi.offset(pc, bi * strideC), n
-                        );
-                        cellSet(i, bi + 1)
-                    }
-                })
-            )
-        )
-    }
+  if (batch <= 0 || m <= 0 || n <= 0) ()
+  else if (k <= 0) zeroOrScaleC(c, beta, batch * m * n)
+  else {
+    let ta = if (transA) 112 else 111;
+    let tb = if (transB) 112 else 111;
+    let lda = if (transA) m else k;
+    let ldb = if (transB) k else n;
+    let strideA = m * k * 4;
+    let strideB = k * n * 4;
+    let strideC = m * n * 4;
+    withForeignPtr(a, (pa) ->
+      withForeignPtr(b, (pb) ->
+        withForeignPtr(c, (pc) -> {
+          let i = cellNew(0);
+          while (cellGet(i) < batch) {
+            let bi = cellGet(i);
+            c_cblas_sgemm(
+              101, ta, tb, m, n, k,
+              alpha,
+              sys.ffi.offset(pa, bi * strideA), lda,
+              sys.ffi.offset(pb, bi * strideB), ldb,
+              beta,
+              sys.ffi.offset(pc, bi * strideC), n
+            );
+            cellSet(i, bi + 1)
+          }
+        })
+      )
+    )
+  }
 
 pub def cudaAvailable(): Bool = match c_dlopen("libcudart.so", 1) {
-    None -> false,
-    Some(h) -> {
-        let _ = c_dlclose(h);
-        true
-    },
+  None -> false,
+  Some(h) -> {
+    let _ = c_dlclose(h);
+    true
+  },
 }
 
 pub def autoDevice(): Device = if (cudaAvailable()) Cuda(0) else Cpu
