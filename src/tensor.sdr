@@ -3,7 +3,8 @@
 
 use sys.ffi
 use std.option.{Option, Some, None}
-use std.list.{listLen, listNth, listRev}
+use std.list.listRev
+use std.control.{len, lookup}
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet, vecSet}
 use std.conc.{AtomicInt, atomicNew, atomicAdd}
 use sys.gc.tryDeref
@@ -390,7 +391,7 @@ pub verified def shapeEq(a: List Int, b: List Int): Bool
 
 pub verified def dimAt(sh: List Int, idx: Int): Int
     ensures r -> (idx < 0) ==> r == 1
-= match listNth(sh, idx) {
+= match lookup(sh, idx) {
     Some(d) -> d,
     None -> 1,
 }
@@ -408,8 +409,8 @@ verified def padOnes(sh: List Int, count: Int): List Int
 = if (count <= 0) sh else Cons(1, padOnes(sh, count - 1))
 
 pub verified def tryBroadcastShape(a: List Int, b: List Int): Option (List Int) = {
-    let la = listLen(a);
-    let lb = listLen(b);
+    let la = len(a);
+    let lb = len(b);
     let pa = if (la < lb) padOnes(a, lb - la) else a;
     let pb = if (lb < la) padOnes(b, la - lb) else b;
     let ca = cellNew(pa);
@@ -442,8 +443,8 @@ pub def broadcastShape(a: List Int, b: List Int): List Int = match tryBroadcastS
 }
 
 pub verified def broadcastStrides(inShape: List Int, outShape: List Int): List Int = {
-    let nin = listLen(inShape);
-    let nd = listLen(outShape);
+    let nin = len(inShape);
+    let nd = len(outShape);
     let padded = if (nin < nd) padOnes(inShape, nd - nin) else inShape;
     let revIn = listRev(padded);
     let revOut = listRev(outShape);
@@ -467,7 +468,7 @@ pub verified def broadcastStrides(inShape: List Int, outShape: List Int): List I
 }
 
 pub def packI32List(xs: List Int): ForeignPtr = {
-    let n = listLen(xs);
+    let n = len(xs);
     let nb = intToI64(if (n > 0) n * 4 else 4);
     let fp = allocBuf(Cpu, nb);
     withForeignPtr(fp, (sp) -> {
@@ -689,7 +690,7 @@ pub def fromI32ListOn(sh: List Int, xs: List Int, dev: Device): IntTensor = {
     let n = shapeProd(sh);
     let nb = intToI64(n) * intToI64(4);
     let hostBuf = allocBuf(Cpu, nb);
-    if (nb >= 4096 && listLen(xs) < n) zeroForeignBuf(hostBuf, nb) else ();
+    if (nb >= 4096 && len(xs) < n) zeroForeignBuf(hostBuf, nb) else ();
     withForeignPtr(hostBuf, (sp) -> {
         let cur = cellNew(xs);
         let i = cellNew(0);

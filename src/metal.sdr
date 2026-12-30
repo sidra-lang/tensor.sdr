@@ -15,7 +15,7 @@ use std.vec.{Vec, vecNew, vecPush, vecClear, vecLen, vecGet}
 use std.map.{Map, mapNew, mapGet, mapInsert, mapClear}
 use std.conc.{MVar, mvarNew, mvarTake, mvarPut, Actor, actorSpawn, actorAsk}
 use sys.ffi.{dlSymDefault, ptrFromInt, withStack, writeI32Le, writeF32Le, readI64Le, offset, foreignNew}
-use std.list.listLen
+use std.control.len
 
 // ============================================================================
 // Direct Objective-C Runtime & Metal C ABI Bindings
@@ -2177,7 +2177,7 @@ pub def metalBcastNd(
     sh: List Int, sa: List Int, sb: List Int,
     aGpu: Option ForeignPtr, bGpu: Option ForeignPtr, outGpu: Option ForeignPtr
 ): Void = {
-    let ndim = listLen(sh);
+    let ndim = len(sh);
     if (total <= 0 || ndim <= 0 || ndim > 16) ()
     else {
         let aAddr = retainGpuBufAddr(aGpu);
@@ -2406,8 +2406,8 @@ pub def metalBcastReduceNd(
     redDims: List Int, redSrcStrides: List Int,
     srcGpu: Option ForeignPtr, dstGpu: Option ForeignPtr
 ): Void = {
-    let nPres = listLen(presDims);
-    let nRed = listLen(redDims);
+    let nPres = len(presDims);
+    let nRed = len(redDims);
     if (dstTotal <= 0) ()
     else if (redTotal <= 0) metalFill(dstGpu, floatToF32(0.0), dstTotal)
     else if (nPres > 16 || nRed > 16) ()

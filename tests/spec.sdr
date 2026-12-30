@@ -8,7 +8,7 @@
 use sys.ffi
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
-use std.list.{listLen}
+use std.control.len
 use std.str.{strContains}
 use std.conc.{spawn, waitAll}
 use sys.fs.removeFile
@@ -605,7 +605,7 @@ def testContractRegressions(): Result Void String = {
         cellSet(ri, cellGet(ri) + 1)
     };
     let bigBcastOk = match tryBroadcastShape([1], cellGet(bigSh)) {
-        Some(outSh) -> listLen(outSh) == 4096 && listLen(broadcastStrides([1], outSh)) == 4096,
+        Some(outSh) -> len(outSh) == 4096 && len(broadcastStrides([1], outSh)) == 4096,
         None -> false,
     };
     let _ = assertTrue("contract_bcast_rank_4096", bigBcastOk)?;
@@ -806,7 +806,7 @@ def testLowPrecisionWeights(): Result Void String = {
 
 def testFastUnaryAccuracy(): Result Void String = {
     let xs = [-20.0, -10.0, -3.5, -1.0, -0.1, 0.0, 0.1, 1.0, 3.5, 10.0, 20.0];
-    let n = listLen(xs);
+    let n = len(xs);
     let tx = fromList([n], xs);
     let yExp = exp(tx);
     let yTanh = tanh(tx);
@@ -1043,7 +1043,7 @@ def testRound2AstraRegressions(): Result Void String = {
         let aDet = toImmArray(detach(s2));
         let aResh = toImmArray(reshape(s2, [4, 2]));
         let v7 = getAt(s2, 7);
-        let lstLen = listLen(toList(s2));
+        let lstLen = len(toList(s2));
         if (immArrayLen(a) == 8 && immArrayLen(aDet) == 8 && immArrayLen(aResh) == 8 && lstLen == 8 && absF(v7 - 16.0) < 1.0e-5) s2
         else zeros([8])
     });
@@ -1711,7 +1711,7 @@ def allocBatchAndDrop(nBlocks: Int, elems: Int): Int = {
         keep <- Cons(t, @keep);
         i <- @i + 1
     };
-    listLen(@keep)
+    len(@keep)
 }
 
 def testBufPoolThreadSafetyAndBounds(): Result Void String = {
@@ -1945,7 +1945,7 @@ def allocMetalBatchAndDrop(nBlocks: Int, elems: Int): Int = {
         i <- @i + 1
     };
     syncDevice(dev);
-    listLen(@keep)
+    len(@keep)
 }
 
 // 15. Metal tiled kernels, SIMD-group dynamic-tgSize reductions & GPU-sync-safe Metal buffer pool

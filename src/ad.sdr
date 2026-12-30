@@ -3,7 +3,8 @@
 
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
-use std.list.{listMap, listRev}
+use std.list.listRev
+use std.control.map
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet}
 use sys.proc
 use tensor.tensor.{
@@ -78,7 +79,7 @@ instance (Params a, Params b) => Params (Sum a b) {
 }
 
 instance (Params a) => Params (List a) {
-    def mapParams(f, xs) = listMap(xs, (x) -> mapParams(f, x))
+    def mapParams(f, xs) = map(xs, (x) -> mapParams(f, x))
     def zipParams(f, xs, ys) = {
         let cx = cellNew(xs);
         let cy = cellNew(ys);

@@ -3,7 +3,7 @@
 // LLVM math intrinsics in allocation-free leaf loops (safepoint-free & auto-vectorizable).
 
 use sys.ffi
-use std.list.{listLen}
+use std.control.len
 
 // ============================================================================
 // Basic Fill / Copy / Elementwise / Scalar / AXPY

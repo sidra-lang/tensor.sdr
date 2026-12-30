@@ -2,7 +2,8 @@
 // Pure-Sidra CPU kernels (`tensor.cpu`) + vendor BLAS GEMM (`tensor.backend`).
 
 use std.option.{Option, Some, None}
-use std.list.{listLen, listRev}
+use std.list.listRev
+use std.control.len
 use std.vec.{vecNew, vecPush, vecGet}
 use std.str.intToStr
 use sys.proc
@@ -130,7 +131,7 @@ def dispatchCpuBcastBinop(op: Int, outSh: List Int, aSh: List Int, bSh: List Int
                 let shBuf = packI32List(outSh);
                 let saBuf = packI32List(saList);
                 let sbBuf = packI32List(sbList);
-                cpuBcastBinop(op, listLen(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
+                cpuBcastBinop(op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
             },
         Cons((d0, sa0, sb0), Cons((d1, sa1, sb1), Nil)) ->
             if (sa0 == d1 && sa1 == 1 && sb0 == 0 && sb1 == 1) cpuBcast2dRow(op, a.buf, b.buf, out.buf, d0, d1, true)
@@ -141,7 +142,7 @@ def dispatchCpuBcastBinop(op: Int, outSh: List Int, aSh: List Int, bSh: List Int
                 let shBuf = packI32List(outSh);
                 let saBuf = packI32List(saList);
                 let sbBuf = packI32List(sbList);
-                cpuBcastBinop(op, listLen(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
+                cpuBcastBinop(op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
             },
         Cons((d0, sa0, sb0), Cons((d1, sa1, sb1), Cons((d2, sa2, sb2), Nil))) ->
             if (sa0 == d1 * d2 && sa1 == d2 && sa2 == 1 && sb0 == d2 && sb1 == 0 && sb2 == 1)
@@ -152,13 +153,13 @@ def dispatchCpuBcastBinop(op: Int, outSh: List Int, aSh: List Int, bSh: List Int
                 let shBuf = packI32List(outSh);
                 let saBuf = packI32List(saList);
                 let sbBuf = packI32List(sbList);
-                cpuBcastBinop(op, listLen(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
+                cpuBcastBinop(op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
             },
         _ -> {
             let shBuf = packI32List(outSh);
             let saBuf = packI32List(saList);
             let sbBuf = packI32List(sbList);
-            cpuBcastBinop(op, listLen(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
+            cpuBcastBinop(op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
         },
     }
 }
@@ -179,7 +180,7 @@ def dispatchCpuBcastReduceSum(srcSh: List Int, targetSh: List Int, g: Tensor, ou
                 else {
                     let shBuf = packI32List(srcSh);
                     let stBuf = packI32List(stList);
-                    cpuBcastReduceSum(listLen(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
+                    cpuBcastReduceSum(len(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
                 },
             Cons((d0, s0), Cons((d1, s1), Nil)) ->
                 if (s0 == 0 && s1 == 1) cpuReduce2dOuter(g.buf, out.buf, d0, d1)
@@ -187,7 +188,7 @@ def dispatchCpuBcastReduceSum(srcSh: List Int, targetSh: List Int, g: Tensor, ou
                 else {
                     let shBuf = packI32List(srcSh);
                     let stBuf = packI32List(stList);
-                    cpuBcastReduceSum(listLen(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
+                    cpuBcastReduceSum(len(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
                 },
             Cons((d0, s0), Cons((d1, s1), Cons((d2, s2), Nil))) ->
                 if (s0 == d2 && s1 == 0 && s2 == 1) cpuReduce3dMid(g.buf, out.buf, d0, d1, d2)
@@ -195,12 +196,12 @@ def dispatchCpuBcastReduceSum(srcSh: List Int, targetSh: List Int, g: Tensor, ou
                 else {
                     let shBuf = packI32List(srcSh);
                     let stBuf = packI32List(stList);
-                    cpuBcastReduceSum(listLen(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
+                    cpuBcastReduceSum(len(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
                 },
             _ -> {
                 let shBuf = packI32List(srcSh);
                 let stBuf = packI32List(stList);
-                cpuBcastReduceSum(listLen(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
+                cpuBcastReduceSum(len(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
             },
         }
     }
@@ -226,7 +227,7 @@ def splitCoal3(coal: List (Int, Int, Int)): (List Int, List Int, List Int) = {
 
 def dispatchMetalBcastNd(op: Int, coal: List (Int, Int, Int), outSh: List Int, aSh: List Int, bSh: List Int, a: Tensor, b: Tensor, out: Tensor): Void = {
     let (cSh, cSa, cSb) = splitCoal3(coal);
-    if (listLen(cSh) <= 16) {
+    if (len(cSh) <= 16) {
         metalBcastNd(op, out.numel, cSh, cSa, cSb, a.gpuBuf, b.gpuBuf, out.gpuBuf)
     } else {
         syncDevice(a.device);
@@ -290,7 +291,7 @@ def dispatchMetalReduceNd(coal: List (Int, Int), srcSh: List Int, targetSh: List
     };
     let pd = @presDims;
     let rd = @redDims;
-    if (listLen(pd) <= 16 && listLen(rd) <= 16) {
+    if (len(pd) <= 16 && len(rd) <= 16) {
         metalBcastReduceNd(out.numel, @redTotal, pd, @presStrides, rd, @redStrides, g.gpuBuf, out.gpuBuf)
     } else {
         syncDevice(g.device);
@@ -327,7 +328,7 @@ def unbroadcastRaw(g: Tensor, targetShape: List Int): Tensor =
     else {
         let out = allocTensorOn(targetShape, g.device);
         if (isCuda(g.device)) {
-            let nd = listLen(g.shape);
+            let nd = len(g.shape);
             let shBuf = packI32List(g.shape);
             let stBuf = packI32List(broadcastStrides(targetShape, g.shape));
             cudaBcastReduceSum(devId(g.device), nd, g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
@@ -358,7 +359,7 @@ def rawBinop(op: Int, a: Tensor, b: Tensor): Tensor =
                 let shBuf = packI32List(outSh);
                 let saBuf = packI32List(broadcastStrides(a.shape, outSh));
                 let sbBuf = packI32List(broadcastStrides(b.shape, outSh));
-                cudaBcastBinop(devId(a.device), op, listLen(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
+                cudaBcastBinop(devId(a.device), op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
             } else if (isMetal(a.device)) {
                 dispatchMetalBcastBinop(op, outSh, a.shape, b.shape, a, b, out)
             } else {
@@ -758,11 +759,11 @@ def validateLowpMatmulNT(opName: String, x: Tensor, wShape: List Int, wDev: Devi
         printLn("[tensor.ops] FATAL: " + opName + " device mismatch between activation and weight");
         sys.proc.exit(1)
     } else ();
-    if (listLen(wShape) != 2) {
+    if (len(wShape) != 2) {
         printLn("[tensor.ops] FATAL: " + opName + " requires 2D weight [outDim, inDim]");
         sys.proc.exit(1)
     } else ();
-    if (listLen(x.shape) < 1) {
+    if (len(x.shape) < 1) {
         printLn("[tensor.ops] FATAL: " + opName + " requires activation with rank >= 1");
         sys.proc.exit(1)
     } else ();
@@ -953,12 +954,12 @@ verified def setAt(xs: List Int, idx: Int, val: Int): List Int = match xs {
 }
 
 pub def unsqueeze(t: Tensor, axis: Int): Tensor = {
-    let ax = normalizeAxis(listLen(t.shape) + 1, axis);
+    let ax = normalizeAxis(len(t.shape) + 1, axis);
     reshape(t, insertAt(t.shape, ax, 1))
 }
 
 pub def squeeze(t: Tensor, axis: Int): Tensor = {
-    let ax = normalizeAxis(listLen(t.shape), axis);
+    let ax = normalizeAxis(len(t.shape), axis);
     if (dimAt(t.shape, ax) == 1) reshape(t, removeAt(t.shape, ax)) else t
 }
 
@@ -1019,21 +1020,21 @@ verified def axisOuterInner(sh: List Int, ax: Int): (Int, Int, Int) = {
     (cellGet(outer), cellGet(dim), cellGet(inner))
 }
 
-pub def sliceAxis(x0: Tensor, axis: Int, start: Int, len: Int): Tensor = {
+pub def sliceAxis(x0: Tensor, axis: Int, start: Int, sliceLen: Int): Tensor = {
     let x = materializeSymbolic(x0);
-    let ax = normalizeAxis(listLen(x.shape), axis);
+    let ax = normalizeAxis(len(x.shape), axis);
     let (outer, inDim, inner) = axisOuterInner(x.shape, ax);
-    let outSh = setAt(x.shape, ax, len);
+    let outSh = setAt(x.shape, ax, sliceLen);
     let out = allocTensorOn(outSh, x.device);
-    if (isCuda(x.device)) cudaSliceAxisFwd(devId(x.device), x.buf, out.buf, outer, inDim, inner, start, len)
-    else if (isMetal(x.device)) metalSliceAxisFwd(x.gpuBuf, out.gpuBuf, outer, inDim, inner, start, len)
-    else cpuSliceAxisFwd(x.buf, out.buf, outer, inDim, inner, start, len);
+    if (isCuda(x.device)) cudaSliceAxisFwd(devId(x.device), x.buf, out.buf, outer, inDim, inner, start, sliceLen)
+    else if (isMetal(x.device)) metalSliceAxisFwd(x.gpuBuf, out.gpuBuf, outer, inDim, inner, start, sliceLen)
+    else cpuSliceAxisFwd(x.buf, out.buf, outer, inDim, inner, start, sliceLen);
     let xSh = x.shape;
     customVjp([x], out, (g: Tensor) -> {
         let gx = allocTensorOn(xSh, g.device);
-        if (isCuda(g.device)) cudaSliceAxisBwd(devId(g.device), g.buf, gx.buf, outer, inDim, inner, start, len)
-        else if (isMetal(g.device)) metalSliceAxisBwd(g.gpuBuf, gx.gpuBuf, outer, inDim, inner, start, len)
-        else cpuSliceAxisBwd(g.buf, gx.buf, outer, inDim, inner, start, len);
+        if (isCuda(g.device)) cudaSliceAxisBwd(devId(g.device), g.buf, gx.buf, outer, inDim, inner, start, sliceLen)
+        else if (isMetal(g.device)) metalSliceAxisBwd(g.gpuBuf, gx.gpuBuf, outer, inDim, inner, start, sliceLen)
+        else cpuSliceAxisBwd(g.buf, gx.buf, outer, inDim, inner, start, sliceLen);
         [gx]
     })
 }
@@ -1041,7 +1042,7 @@ pub def sliceAxis(x0: Tensor, axis: Int, start: Int, len: Int): Tensor = {
 pub def chunkAxis(x: Tensor, axis: Int, nChunks: Int): List Tensor =
     if (nChunks <= 0) Nil
     else {
-        let ax = normalizeAxis(listLen(x.shape), axis);
+        let ax = normalizeAxis(len(x.shape), axis);
         let dim = dimAt(x.shape, ax);
         let step = (dim + nChunks - 1) / nChunks;
         let acc = cellNew(Nil);
@@ -1064,7 +1065,7 @@ pub def catAxis(xs0: List Tensor, axis: Int): Tensor = match xs0 {
     Cons(first, Nil) -> materializeSymbolic(first),
     Cons(first0, _) -> {
         let first = materializeSymbolic(first0);
-        let ax = normalizeAxis(listLen(first.shape), axis);
+        let ax = normalizeAxis(len(first.shape), axis);
         let totalDim = cell 0;
         let xsRev = cell Nil;
         let cur = cell xs0;
@@ -1175,7 +1176,7 @@ pub def catAxis(xs0: List Tensor, axis: Int): Tensor = match xs0 {
 }
 
 pub def padAxis(x: Tensor, axis: Int, padLeft: Int, padRight: Int, val: Float): Tensor = {
-    let ax = normalizeAxis(listLen(x.shape), axis);
+    let ax = normalizeAxis(len(x.shape), axis);
     let parts = cellNew([x]);
     if (padRight > 0) {
         let rSh = setAt(x.shape, ax, padRight);
@@ -1218,7 +1219,7 @@ pub def meanAll(x: Tensor): Tensor = scale(sumAll(x), 1.0 / intToFloat(x.numel))
 
 pub def sumAxis(x0: Tensor, axis: Int, keepDim: Bool): Tensor = {
     let x = materializeSymbolic(x0);
-    let ax = normalizeAxis(listLen(x.shape), axis);
+    let ax = normalizeAxis(len(x.shape), axis);
     let (outer, dim, inner) = axisOuterInner(x.shape, ax);
     let keepSh = setAt(x.shape, ax, 1);
     let outSh = if (keepDim) keepSh else removeAt(x.shape, ax);
@@ -1245,14 +1246,14 @@ pub def sumAxis(x0: Tensor, axis: Int, keepDim: Bool): Tensor = {
 }
 
 pub def meanAxis(x: Tensor, axis: Int, keepDim: Bool): Tensor = {
-    let ax = normalizeAxis(listLen(x.shape), axis);
+    let ax = normalizeAxis(len(x.shape), axis);
     let d = dimAt(x.shape, ax);
     scale(sumAxis(x, ax, keepDim), 1.0 / intToFloat(d))
 }
 
 pub def maxAxis(x0: Tensor, axis: Int, keepDim: Bool): Tensor = {
     let x = materializeSymbolic(x0);
-    let ax = normalizeAxis(listLen(x.shape), axis);
+    let ax = normalizeAxis(len(x.shape), axis);
     let (outer, dim, inner) = axisOuterInner(x.shape, ax);
     let outSh = if (keepDim) setAt(x.shape, ax, 1) else removeAt(x.shape, ax);
     let out = allocTensorOn(outSh, x.device);
@@ -1274,11 +1275,11 @@ pub def maxAxis(x0: Tensor, axis: Int, keepDim: Bool): Tensor = {
 
 pub def logSumExpLast(x0: Tensor): Tensor = {
     let x = materializeSymbolic(x0);
-    let rank = listLen(x.shape);
+    let rank = len(x.shape);
     let cols = dimAt(x.shape, rank - 1);
     let rows = requireDivRows("logSumExpLast", x.numel, cols);
     let outSh = removeAt(x.shape, rank - 1);
-    let resSh = if (listLen(outSh) == 0) [1] else outSh;
+    let resSh = if (len(outSh) == 0) [1] else outSh;
     let out = allocTensorOn(resSh, x.device);
     if (isCuda(x.device)) cudaLogSumExpFwd(devId(x.device), x.buf, out.buf, rows, cols)
     else if (isMetal(x.device)) metalLogSumExpFwd(x.gpuBuf, out.gpuBuf, rows, cols)
@@ -1382,7 +1383,7 @@ pub def layerNorm(x0: Tensor, w0: Tensor, b0: Tensor, eps: Float): Tensor = {
 
 pub def l2NormLast(x0: Tensor, eps: Float): Tensor = {
     let x = materializeSymbolic(x0);
-    let cols = dimAt(x.shape, listLen(x.shape) - 1);
+    let cols = dimAt(x.shape, len(x.shape) - 1);
     let rows = requireDivRows("l2NormLast", x.numel, cols);
     let out = allocTensorOn(x.shape, x.device);
     if (isCuda(x.device)) cudaL2NormLastFwd(devId(x.device), x.buf, out.buf, rows, cols, eps)
@@ -1400,7 +1401,7 @@ pub def l2NormLast(x0: Tensor, eps: Float): Tensor = {
 
 pub def softmax(x0: Tensor): Tensor = {
     let x = materializeSymbolic(x0);
-    let cols = dimAt(x.shape, listLen(x.shape) - 1);
+    let cols = dimAt(x.shape, len(x.shape) - 1);
     let rows = requireDivRows("softmax", x.numel, cols);
     let out = allocTensorOn(x.shape, x.device);
     if (isCuda(x.device)) cudaSoftmaxFwd(devId(x.device), x.buf, out.buf, rows, cols)
@@ -1420,7 +1421,7 @@ pub def logSoftmax(x: Tensor): Tensor = sub(x, unsqueeze(logSumExpLast(x), -1))
 
 pub def crossEntropyIgnore(logits0: Tensor, targets: IntTensor, ignoreIndex: Int): Tensor = {
     let logits = materializeSymbolic(logits0);
-    let vocab = dimAt(logits.shape, listLen(logits.shape) - 1);
+    let vocab = dimAt(logits.shape, len(logits.shape) - 1);
     let rows = requireDivRows("crossEntropyIgnore", logits.numel, vocab);
     let lse = allocTensorOn([rows], logits.device);
     let (lossVal, valid) = if (isCuda(logits.device)) cudaCrossEntropyFwd(devId(logits.device), logits.buf, targets.buf, lse.buf, rows, vocab, ignoreIndex)
