@@ -105,35 +105,27 @@ instance (StateDict a, StateDict b) => StateDict (Sum a b) {
 
 instance (StateDict a) => StateDict (List a) {
   def collectState(prefix, xs, out) = {
-    let cur = cellNew(xs);
-    let idx = cellNew(0);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-      match cellGet(cur) {
+    for (cur = xs, idx = 0) {
+      match cur {
         Cons(h, r) -> {
-          collectState(joinKey(prefix, intToStr(cellGet(idx))), h, out);
-          cellSet(idx, cellGet(idx) + 1);
-          cellSet(cur, r)
+          collectState(joinKey(prefix, intToStr(idx)), h, out);
+          continue(r, idx + 1)
         },
         Nil -> (),
       }
     }
   }
   def loadState(prefix, xs, tbl, errOut) = {
-    let cur = cellNew(xs);
-    let idx = cellNew(0);
-    let acc = cellNew(Nil);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-      match cellGet(cur) {
+    let acc = for (cur = xs, idx = 0, acc = Nil) {
+      match cur {
         Cons(h, r) -> {
-          let lh = loadState(joinKey(prefix, intToStr(cellGet(idx))), h, tbl, errOut);
-          cellSet(acc, Cons(lh, cellGet(acc)));
-          cellSet(idx, cellGet(idx) + 1);
-          cellSet(cur, r)
+          let lh = loadState(joinKey(prefix, intToStr(idx)), h, tbl, errOut);
+          continue(r, idx + 1, Cons(lh, acc))
         },
-        Nil -> (),
+        Nil -> acc,
       }
     };
-    listRev(cellGet(acc))
+    listRev(acc)
   }
 }
 
@@ -177,32 +169,28 @@ pub def (StateDict m) => stateDictList(model: m): List (String, Tensor) = {
 
 pub def (StateDict m) => saveSafetensors(path: String, model: m): Result Int String = {
   let entries = stateDictList(model);
-  let headerFields = cellNew([("__metadata__", object([("format", strVal("pt")), ("framework", strVal("tensor.sdr"))]))]);
   let hostTensors = vecNew();
-  let offset = cellNew(intToI64(0));
-  let cur = cellNew(entries);
-  while (match cellGet(cur) { Nil -> false, _ -> true }) {
-    match cellGet(cur) {
+  let initFields = [("__metadata__", object([("format", strVal("pt")), ("framework", strVal("tensor.sdr"))]))];
+  let headerFields = for (cur = entries, offset = intToI64(0), fields = initFields) {
+    match cur {
       Cons((k, t), r) -> {
         let ht = toDevice(t, Cpu);
         let nbytes = intToI64(ht.numel) * intToI64(4);
-        let startOff = cellGet(offset);
+        let startOff = offset;
         let endOff = startOff + nbytes;
-        cellSet(offset, endOff);
         let shVals = map(ht.shape, (d) -> i64Val(intToI64(d)));
         let metaObj = object([
           ("dtype", strVal("F32")),
           ("shape", array(shVals)),
           ("data_offsets", array([i64Val(startOff), i64Val(endOff)])),
         ]);
-        cellSet(headerFields, Cons((k, metaObj), cellGet(headerFields)));
         vecPush(hostTensors, ht);
-        cellSet(cur, r)
+        continue(r, endOff, Cons((k, metaObj), fields))
       },
-      Nil -> (),
+      Nil -> fields,
     }
   };
-  let headerJson = stringify(object(listRev(cellGet(headerFields))));
+  let headerJson = stringify(object(listRev(headerFields)));
   let headerLen = intToI64(strLen(headerJson));
   match c_fopen(path, "wb") {
     None -> Err("Failed to open safetensors file for write: " + path),
@@ -212,18 +200,19 @@ pub def (StateDict m) => saveSafetensors(path: String, model: m): Result Int Str
         c_fwrite_buf(sp, intToI64(1), intToI64(8), fp)
       });
       let _ = c_fwrite_str(headerJson, intToI64(1), headerLen, fp);
-      let i = cellNew(0);
       let count = vecLen(hostTensors);
-      while (cellGet(i) < count) {
-        match vecGet(hostTensors, cellGet(i)) {
-          Some(ht) -> {
-            let nb = intToI64(ht.numel) * intToI64(4);
-            let _ = c_fwrite_buf(ht.buf, intToI64(1), nb, fp);
-            ()
-          },
-          None -> (),
-        };
-        cellSet(i, cellGet(i) + 1)
+      for (i = 0) {
+        if (i < count) {
+          match vecGet(hostTensors, i) {
+            Some(ht) -> {
+              let nb = intToI64(ht.numel) * intToI64(4);
+              let _ = c_fwrite_buf(ht.buf, intToI64(1), nb, fp);
+              ()
+            },
+            None -> (),
+          };
+          continue(i + 1)
+        } else ()
       };
       let _ = c_fclose(fp);
       Ok(count)
@@ -307,15 +296,13 @@ pub verified def validSafetensorsSlice(dataBase: Int64, mmLen: Int64, sOff: Int6
   eOff - sOff == expectedBytes
 
 def advancePtr64(p: Ptr, off: Int64): Ptr = {
-  let cur = cellNew(p);
-  let rem = cellNew(off);
   let step = intToI64(1073741824);
-  while (cellGet(rem) > step) {
-    cellSet(cur, ptrOffset(cellGet(cur), 1073741824));
-    cellSet(rem, cellGet(rem) - step)
+  let (cur, rem) = for (cur = p, rem = off) {
+    if (rem > step) continue(ptrOffset(cur, 1073741824), rem - step)
+    else (cur, rem)
   };
-  if (cellGet(rem) > intToI64(0)) ptrOffset(cellGet(cur), i64ToInt(cellGet(rem)))
-  else cellGet(cur)
+  if (rem > intToI64(0)) ptrOffset(cur, i64ToInt(rem))
+  else cur
 }
 
 pub def (StateDict m) => loadSafetensors(path: String, template: m): Result m String = {
@@ -336,10 +323,8 @@ pub def (StateDict m) => loadSafetensors(path: String, template: m): Result m St
           Err(e) -> Err("Safetensors JSON header error: " + e),
           Ok(VObj(entries)) -> {
             let tbl = mapNew();
-            let parseErr: Cell (Option String) = cellNew(None);
-            let cur = cellNew(entries);
-            while (match cellGet(cur) { Nil -> false, _ -> match cellGet(parseErr) { None -> true, Some(_) -> false } }) {
-              match cellGet(cur) {
+            let parseErr = for (cur = entries) {
+              match cur {
                 Cons((k, VObj(meta)), r) -> {
                   if (k != "__metadata__") {
                     match (lookupObjField(meta, "shape"), lookupObjField(meta, "data_offsets")) {
@@ -355,28 +340,28 @@ pub def (StateDict m) => loadSafetensors(path: String, template: m): Result m St
                                     let _ = c_memcpy_to_scoped(t.buf, srcPtr, expectedBytes64);
                                     ()
                                   });
-                                  mapInsert(tbl, k, t)
+                                  mapInsert(tbl, k, t);
+                                  continue(r)
                                 } else {
-                                  cellSet(parseErr, Some("Invalid safetensors data_offsets/byte length for tensor: " + k))
+                                  Some("Invalid safetensors data_offsets/byte length for tensor: " + k)
                                 }
                               },
-                              None -> cellSet(parseErr, Some("Safetensors tensor byte size exceeds 2 GiB limit: " + k)),
+                              None -> Some("Safetensors tensor byte size exceeds 2 GiB limit: " + k),
                             }
                           },
-                          (Err(msg), _) -> cellSet(parseErr, Some(msg + " (" + k + ")")),
-                          (_, Err(msg)) -> cellSet(parseErr, Some(msg + " (" + k + ")")),
+                          (Err(msg), _) -> Some(msg + " (" + k + ")"),
+                          (_, Err(msg)) -> Some(msg + " (" + k + ")"),
                         }
                       },
-                      _ -> cellSet(parseErr, Some("Invalid safetensors tensor metadata for key: " + k)),
+                      _ -> Some("Invalid safetensors tensor metadata for key: " + k),
                     }
-                  } else ();
-                  cellSet(cur, r)
+                  } else continue(r)
                 },
-                Cons(_, r) -> cellSet(cur, r),
-                Nil -> (),
+                Cons(_, r) -> continue(r),
+                Nil -> None,
               }
             };
-            match cellGet(parseErr) {
+            match parseErr {
               Some(msg) -> Err(msg),
               None -> {
                 let errCell = cellNew(None);

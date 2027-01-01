@@ -50,45 +50,46 @@ verified def buildTraceSignature(tr: JitTrace, outId: Int): String = {
   bufPushStr(sb, "in:");
   bufPushStr(sb, intToStr(vecLen(tr.inputs)));
   let n = vecLen(tr.nodes);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    match vecGet(tr.nodes, cellGet(i)) {
-      Some(op) -> match op {
-        IrInput(s) -> { bufPushStr(sb, "|I"); bufPushStr(sb, intToStr(s)) },
-        IrBin(k, a, b) -> {
-          bufPushStr(sb, "|B"); bufPushStr(sb, intToStr(k));
-          bufPushStr(sb, "("); bufPushStr(sb, intToStr(a));
-          bufPushStr(sb, ","); bufPushStr(sb, intToStr(b)); bufPushStr(sb, ")")
+  for (i = 0) {
+    if (i < n) {
+      match vecGet(tr.nodes, i) {
+        Some(op) -> match op {
+          IrInput(s) -> { bufPushStr(sb, "|I"); bufPushStr(sb, intToStr(s)) },
+          IrBin(k, a, b) -> {
+            bufPushStr(sb, "|B"); bufPushStr(sb, intToStr(k));
+            bufPushStr(sb, "("); bufPushStr(sb, intToStr(a));
+            bufPushStr(sb, ","); bufPushStr(sb, intToStr(b)); bufPushStr(sb, ")")
+          },
+          IrUnary(k, a) -> {
+            bufPushStr(sb, "|U"); bufPushStr(sb, intToStr(k));
+            bufPushStr(sb, "("); bufPushStr(sb, intToStr(a)); bufPushStr(sb, ")")
+          },
+          IrScale(a, s) -> {
+            bufPushStr(sb, "|S("); bufPushStr(sb, intToStr(a));
+            bufPushStr(sb, ",c"); bufPushStr(sb, intToStr(s)); bufPushStr(sb, ")")
+          },
+          IrAddScalar(a, s) -> {
+            bufPushStr(sb, "|A("); bufPushStr(sb, intToStr(a));
+            bufPushStr(sb, ",c"); bufPushStr(sb, intToStr(s)); bufPushStr(sb, ")")
+          },
+          IrPowScalar(a, s) -> {
+            bufPushStr(sb, "|P("); bufPushStr(sb, intToStr(a));
+            bufPushStr(sb, ",c"); bufPushStr(sb, intToStr(s)); bufPushStr(sb, ")")
+          },
+          IrClamp(a, lo, hi) -> {
+            bufPushStr(sb, "|C("); bufPushStr(sb, intToStr(a));
+            bufPushStr(sb, ",c"); bufPushStr(sb, intToStr(lo));
+            bufPushStr(sb, ",c"); bufPushStr(sb, intToStr(hi)); bufPushStr(sb, ")")
+          },
+          IrLeakyRelu(a, s) -> {
+            bufPushStr(sb, "|L("); bufPushStr(sb, intToStr(a));
+            bufPushStr(sb, ",c"); bufPushStr(sb, intToStr(s)); bufPushStr(sb, ")")
+          },
         },
-        IrUnary(k, a) -> {
-          bufPushStr(sb, "|U"); bufPushStr(sb, intToStr(k));
-          bufPushStr(sb, "("); bufPushStr(sb, intToStr(a)); bufPushStr(sb, ")")
-        },
-        IrScale(a, s) -> {
-          bufPushStr(sb, "|S("); bufPushStr(sb, intToStr(a));
-          bufPushStr(sb, ",c"); bufPushStr(sb, intToStr(s)); bufPushStr(sb, ")")
-        },
-        IrAddScalar(a, s) -> {
-          bufPushStr(sb, "|A("); bufPushStr(sb, intToStr(a));
-          bufPushStr(sb, ",c"); bufPushStr(sb, intToStr(s)); bufPushStr(sb, ")")
-        },
-        IrPowScalar(a, s) -> {
-          bufPushStr(sb, "|P("); bufPushStr(sb, intToStr(a));
-          bufPushStr(sb, ",c"); bufPushStr(sb, intToStr(s)); bufPushStr(sb, ")")
-        },
-        IrClamp(a, lo, hi) -> {
-          bufPushStr(sb, "|C("); bufPushStr(sb, intToStr(a));
-          bufPushStr(sb, ",c"); bufPushStr(sb, intToStr(lo));
-          bufPushStr(sb, ",c"); bufPushStr(sb, intToStr(hi)); bufPushStr(sb, ")")
-        },
-        IrLeakyRelu(a, s) -> {
-          bufPushStr(sb, "|L("); bufPushStr(sb, intToStr(a));
-          bufPushStr(sb, ",c"); bufPushStr(sb, intToStr(s)); bufPushStr(sb, ")")
-        },
-      },
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+        None -> (),
+      };
+      continue(i + 1)
+    } else ()
   };
   bufPushStr(sb, "|out:");
   bufPushStr(sb, intToStr(outId));
@@ -110,75 +111,76 @@ verified def emitOpBody(sb: StringBuf, tr: JitTrace, outId: Int, isCuda: Bool): 
   let powFn = if (isCuda) "powf" else "pow";
 
   let n = vecLen(tr.nodes);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let idx = cellGet(i);
-    let vn = "v" + intToStr(idx);
-    match vecGet(tr.nodes, idx) {
-      Some(op) -> {
-        bufPushStr(sb, "  float "); bufPushStr(sb, vn); bufPushStr(sb, " = ");
-        match op {
-          IrInput(slot) -> {
-            bufPushStr(sb, "in"); bufPushStr(sb, intToStr(slot)); bufPushStr(sb, "[i];\n")
-          },
-          IrBin(k, a, b) -> {
-            let sym = if (k == 0) " + " else if (k == 1) " - " else if (k == 2) " * " else " / ";
-            bufPushStr(sb, "v"); bufPushStr(sb, intToStr(a));
-            bufPushStr(sb, sym);
-            bufPushStr(sb, "v"); bufPushStr(sb, intToStr(b)); bufPushStr(sb, ";\n")
-          },
-          IrUnary(k, a) -> {
-            let va = "v" + intToStr(a);
-            if (k == 0) { bufPushStr(sb, expFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
-            else if (k == 1) { bufPushStr(sb, logFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
-            else if (k == 2) { bufPushStr(sb, sqrtFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
-            else if (k == 3) { bufPushStr(sb, rsqrtFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
-            else if (k == 4) { bufPushStr(sb, absFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
-            else if (k == 5) { bufPushStr(sb, va); bufPushStr(sb, " * "); bufPushStr(sb, va); bufPushStr(sb, ";\n") }
-            else if (k == 6) { bufPushStr(sb, tanhFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
-            else if (k == 7) { bufPushStr(sb, "1.0f / (1.0f + "); bufPushStr(sb, expFn); bufPushStr(sb, "(-"); bufPushStr(sb, va); bufPushStr(sb, "));\n") }
-            else if (k == 8) { bufPushStr(sb, roundFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
-            else if (k == 9) { bufPushStr(sb, va); bufPushStr(sb, " / (1.0f + "); bufPushStr(sb, expFn); bufPushStr(sb, "(-"); bufPushStr(sb, va); bufPushStr(sb, "));\n") }
-            else if (k == 10) {
-              bufPushStr(sb, "0.5f * "); bufPushStr(sb, va);
-              bufPushStr(sb, " * (1.0f + "); bufPushStr(sb, tanhFn);
-              bufPushStr(sb, "(0.79788456f * ("); bufPushStr(sb, va);
-              bufPushStr(sb, " + 0.044715f * "); bufPushStr(sb, va);
-              bufPushStr(sb, " * "); bufPushStr(sb, va);
-              bufPushStr(sb, " * "); bufPushStr(sb, va); bufPushStr(sb, ")));\n")
-            } else {
-              bufPushStr(sb, va); bufPushStr(sb, " > 0.0f ? "); bufPushStr(sb, va); bufPushStr(sb, " : 0.0f;\n")
-            }
-          },
-          IrScale(a, s) -> {
-            bufPushStr(sb, "v"); bufPushStr(sb, intToStr(a));
-            bufPushStr(sb, " * sc["); bufPushStr(sb, intToStr(s)); bufPushStr(sb, "];\n")
-          },
-          IrAddScalar(a, s) -> {
-            bufPushStr(sb, "v"); bufPushStr(sb, intToStr(a));
-            bufPushStr(sb, " + sc["); bufPushStr(sb, intToStr(s)); bufPushStr(sb, "];\n")
-          },
-          IrPowScalar(a, s) -> {
-            bufPushStr(sb, powFn); bufPushStr(sb, "(v"); bufPushStr(sb, intToStr(a));
-            bufPushStr(sb, ", sc["); bufPushStr(sb, intToStr(s)); bufPushStr(sb, "]);\n")
-          },
-          IrClamp(a, lo, hi) -> {
-            let va = "v" + intToStr(a);
-            bufPushStr(sb, va); bufPushStr(sb, " < sc["); bufPushStr(sb, intToStr(lo));
-            bufPushStr(sb, "] ? sc["); bufPushStr(sb, intToStr(lo));
-            bufPushStr(sb, "] : ("); bufPushStr(sb, va); bufPushStr(sb, " > sc["); bufPushStr(sb, intToStr(hi));
-            bufPushStr(sb, "] ? sc["); bufPushStr(sb, intToStr(hi)); bufPushStr(sb, "] : "); bufPushStr(sb, va); bufPushStr(sb, ");\n")
-          },
-          IrLeakyRelu(a, s) -> {
-            let va = "v" + intToStr(a);
-            bufPushStr(sb, va); bufPushStr(sb, " > 0.0f ? "); bufPushStr(sb, va);
-            bufPushStr(sb, " : sc["); bufPushStr(sb, intToStr(s)); bufPushStr(sb, "] * "); bufPushStr(sb, va); bufPushStr(sb, ";\n")
-          },
-        }
-      },
-      None -> (),
-    };
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < n) {
+      let idx = i;
+      let vn = "v" + intToStr(idx);
+      match vecGet(tr.nodes, idx) {
+        Some(op) -> {
+          bufPushStr(sb, "  float "); bufPushStr(sb, vn); bufPushStr(sb, " = ");
+          match op {
+            IrInput(slot) -> {
+              bufPushStr(sb, "in"); bufPushStr(sb, intToStr(slot)); bufPushStr(sb, "[i];\n")
+            },
+            IrBin(k, a, b) -> {
+              let sym = if (k == 0) " + " else if (k == 1) " - " else if (k == 2) " * " else " / ";
+              bufPushStr(sb, "v"); bufPushStr(sb, intToStr(a));
+              bufPushStr(sb, sym);
+              bufPushStr(sb, "v"); bufPushStr(sb, intToStr(b)); bufPushStr(sb, ";\n")
+            },
+            IrUnary(k, a) -> {
+              let va = "v" + intToStr(a);
+              if (k == 0) { bufPushStr(sb, expFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
+              else if (k == 1) { bufPushStr(sb, logFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
+              else if (k == 2) { bufPushStr(sb, sqrtFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
+              else if (k == 3) { bufPushStr(sb, rsqrtFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
+              else if (k == 4) { bufPushStr(sb, absFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
+              else if (k == 5) { bufPushStr(sb, va); bufPushStr(sb, " * "); bufPushStr(sb, va); bufPushStr(sb, ";\n") }
+              else if (k == 6) { bufPushStr(sb, tanhFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
+              else if (k == 7) { bufPushStr(sb, "1.0f / (1.0f + "); bufPushStr(sb, expFn); bufPushStr(sb, "(-"); bufPushStr(sb, va); bufPushStr(sb, "));\n") }
+              else if (k == 8) { bufPushStr(sb, roundFn); bufPushStr(sb, "("); bufPushStr(sb, va); bufPushStr(sb, ");\n") }
+              else if (k == 9) { bufPushStr(sb, va); bufPushStr(sb, " / (1.0f + "); bufPushStr(sb, expFn); bufPushStr(sb, "(-"); bufPushStr(sb, va); bufPushStr(sb, "));\n") }
+              else if (k == 10) {
+                bufPushStr(sb, "0.5f * "); bufPushStr(sb, va);
+                bufPushStr(sb, " * (1.0f + "); bufPushStr(sb, tanhFn);
+                bufPushStr(sb, "(0.79788456f * ("); bufPushStr(sb, va);
+                bufPushStr(sb, " + 0.044715f * "); bufPushStr(sb, va);
+                bufPushStr(sb, " * "); bufPushStr(sb, va);
+                bufPushStr(sb, " * "); bufPushStr(sb, va); bufPushStr(sb, ")));\n")
+              } else {
+                bufPushStr(sb, va); bufPushStr(sb, " > 0.0f ? "); bufPushStr(sb, va); bufPushStr(sb, " : 0.0f;\n")
+              }
+            },
+            IrScale(a, s) -> {
+              bufPushStr(sb, "v"); bufPushStr(sb, intToStr(a));
+              bufPushStr(sb, " * sc["); bufPushStr(sb, intToStr(s)); bufPushStr(sb, "];\n")
+            },
+            IrAddScalar(a, s) -> {
+              bufPushStr(sb, "v"); bufPushStr(sb, intToStr(a));
+              bufPushStr(sb, " + sc["); bufPushStr(sb, intToStr(s)); bufPushStr(sb, "];\n")
+            },
+            IrPowScalar(a, s) -> {
+              bufPushStr(sb, powFn); bufPushStr(sb, "(v"); bufPushStr(sb, intToStr(a));
+              bufPushStr(sb, ", sc["); bufPushStr(sb, intToStr(s)); bufPushStr(sb, "]);\n")
+            },
+            IrClamp(a, lo, hi) -> {
+              let va = "v" + intToStr(a);
+              bufPushStr(sb, va); bufPushStr(sb, " < sc["); bufPushStr(sb, intToStr(lo));
+              bufPushStr(sb, "] ? sc["); bufPushStr(sb, intToStr(lo));
+              bufPushStr(sb, "] : ("); bufPushStr(sb, va); bufPushStr(sb, " > sc["); bufPushStr(sb, intToStr(hi));
+              bufPushStr(sb, "] ? sc["); bufPushStr(sb, intToStr(hi)); bufPushStr(sb, "] : "); bufPushStr(sb, va); bufPushStr(sb, ");\n")
+            },
+            IrLeakyRelu(a, s) -> {
+              let va = "v" + intToStr(a);
+              bufPushStr(sb, va); bufPushStr(sb, " > 0.0f ? "); bufPushStr(sb, va);
+              bufPushStr(sb, " : sc["); bufPushStr(sb, intToStr(s)); bufPushStr(sb, "] * "); bufPushStr(sb, va); bufPushStr(sb, ";\n")
+            },
+          }
+        },
+        None -> (),
+      };
+      continue(idx + 1)
+    } else ()
   };
   bufPushStr(sb, "  out0[i] = v"); bufPushStr(sb, intToStr(outId)); bufPushStr(sb, ";\n}\n")
 }
@@ -187,12 +189,12 @@ pub verified def emitMslKernel(tr: JitTrace, outId: Int): String = {
   let sb = bufNew();
   bufPushStr(sb, "#include <metal_stdlib>\nusing namespace metal;\nkernel void k_jit(\n");
   let nIn = vecLen(tr.inputs);
-  let i = cellNew(0);
-  while (cellGet(i) < nIn) {
-    let idx = cellGet(i);
-    bufPushStr(sb, "  device const float* in"); bufPushStr(sb, intToStr(idx));
-    bufPushStr(sb, " [[buffer("); bufPushStr(sb, intToStr(idx)); bufPushStr(sb, ")]],\n");
-    cellSet(i, idx + 1)
+  for (idx = 0) {
+    if (idx < nIn) {
+      bufPushStr(sb, "  device const float* in"); bufPushStr(sb, intToStr(idx));
+      bufPushStr(sb, " [[buffer("); bufPushStr(sb, intToStr(idx)); bufPushStr(sb, ")]],\n");
+      continue(idx + 1)
+    } else ()
   };
   bufPushStr(sb, "  device float* out0 [[buffer("); bufPushStr(sb, intToStr(nIn)); bufPushStr(sb, ")]],\n");
   bufPushStr(sb, "  constant float* sc [[buffer("); bufPushStr(sb, intToStr(nIn + 1)); bufPushStr(sb, ")]],\n");
@@ -206,11 +208,11 @@ pub verified def emitCudaKernel(tr: JitTrace, outId: Int): String = {
   let sb = bufNew();
   bufPushStr(sb, "extern \"C\" __global__ void k_jit(\n");
   let nIn = vecLen(tr.inputs);
-  let i = cellNew(0);
-  while (cellGet(i) < nIn) {
-    let idx = cellGet(i);
-    bufPushStr(sb, "  const float* in"); bufPushStr(sb, intToStr(idx)); bufPushStr(sb, ",\n");
-    cellSet(i, idx + 1)
+  for (idx = 0) {
+    if (idx < nIn) {
+      bufPushStr(sb, "  const float* in"); bufPushStr(sb, intToStr(idx)); bufPushStr(sb, ",\n");
+      continue(idx + 1)
+    } else ()
   };
   bufPushStr(sb, "  float* out0, const float* sc, int n) {\n");
   bufPushStr(sb, "  int i = blockIdx.x * blockDim.x + threadIdx.x;\n  if (i >= n) return;\n");
@@ -284,12 +286,13 @@ def evalNodesIntoOut(
   po: local Ptr, off: Int
 ): Void = {
   let nBound = if (nNodes < arrayLen(nodesArr)) nNodes else arrayLen(nodesArr);
-  let j = cellNew(0);
-  while (cellGet(j) < nBound) {
-    let jIdx = cellGet(j);
-    let res = evalNodeCpu(safeGetIrOp(nodesArr, jIdx), regs, inVals, scVals);
-    safeSetF32(regs, jIdx, res);
-    cellSet(j, jIdx + 1)
+  for (j = 0) {
+    if (j < nBound) {
+      let jIdx = j;
+      let res = evalNodeCpu(safeGetIrOp(nodesArr, jIdx), regs, inVals, scVals);
+      safeSetF32(regs, jIdx, res);
+      continue(jIdx + 1)
+    } else ()
   };
   sys.ffi.writeF32Le(po, off, safeGetF32(regs, outId))
 }
@@ -299,35 +302,38 @@ def executeTraceCpu(tr: JitTrace, outId: Int, out: Tensor): Void = {
   let nIn = vecLen(tr.inputs);
   let nSc = vecLen(tr.scalars);
   let nodesArr = arrayNew(if (nNodes > 0) nNodes else 1, IrInput(0));
-  let ni = cellNew(0);
-  while (cellGet(ni) < nNodes) {
-    match vecGet(tr.nodes, cellGet(ni)) {
-      Some(op) -> safeSetIrOp(nodesArr, cellGet(ni), op),
-      None -> (),
-    };
-    cellSet(ni, cellGet(ni) + 1)
+  for (ni = 0) {
+    if (ni < nNodes) {
+      match vecGet(tr.nodes, ni) {
+        Some(op) -> safeSetIrOp(nodesArr, ni, op),
+        None -> (),
+      };
+      continue(ni + 1)
+    } else ()
   };
   let regs = arrayNew(if (nNodes > 0) nNodes else 1, floatToF32(0.0));
   let inVals = arrayNew(if (nIn > 0) nIn else 1, floatToF32(0.0));
   let scVals = arrayNew(if (nSc > 0) nSc else 1, floatToF32(0.0));
-  let s = cellNew(0);
-  while (cellGet(s) < nSc) {
-    match vecGet(tr.scalars, cellGet(s)) {
-      Some(v) -> safeSetF32(scVals, cellGet(s), v),
-      None -> (),
-    };
-    cellSet(s, cellGet(s) + 1)
+  for (s = 0) {
+    if (s < nSc) {
+      match vecGet(tr.scalars, s) {
+        Some(v) -> safeSetF32(scVals, s, v),
+        None -> (),
+      };
+      continue(s + 1)
+    } else ()
   };
   if (nIn == 1) {
     match vecGet(tr.inputs, 0) {
       Some(t0) -> withForeignPtr(t0.buf, (p0) ->
         withForeignPtr(out.buf, (po) -> {
-          let i = cellNew(0);
-          while (cellGet(i) < out.numel) {
-            let off = cellGet(i) * 4;
-            safeSetF32(inVals, 0, sys.ffi.readF32Le(p0, off));
-            evalNodesIntoOut(nodesArr, nNodes, outId, regs, inVals, scVals, po, off);
-            cellSet(i, cellGet(i) + 1)
+          for (i = 0) {
+            if (i < out.numel) {
+              let off = i * 4;
+              safeSetF32(inVals, 0, sys.ffi.readF32Le(p0, off));
+              evalNodesIntoOut(nodesArr, nNodes, outId, regs, inVals, scVals, po, off);
+              continue(i + 1)
+            } else ()
           }
         })
       ),
@@ -338,13 +344,14 @@ def executeTraceCpu(tr: JitTrace, outId: Int, out: Tensor): Void = {
       (Some(t0), Some(t1)) -> withForeignPtr(t0.buf, (p0) ->
         withForeignPtr(t1.buf, (p1) ->
           withForeignPtr(out.buf, (po) -> {
-            let i = cellNew(0);
-            while (cellGet(i) < out.numel) {
-              let off = cellGet(i) * 4;
-              safeSetF32(inVals, 0, sys.ffi.readF32Le(p0, off));
-              safeSetF32(inVals, 1, sys.ffi.readF32Le(p1, off));
-              evalNodesIntoOut(nodesArr, nNodes, outId, regs, inVals, scVals, po, off);
-              cellSet(i, cellGet(i) + 1)
+            for (i = 0) {
+              if (i < out.numel) {
+                let off = i * 4;
+                safeSetF32(inVals, 0, sys.ffi.readF32Le(p0, off));
+                safeSetF32(inVals, 1, sys.ffi.readF32Le(p1, off));
+                evalNodesIntoOut(nodesArr, nNodes, outId, regs, inVals, scVals, po, off);
+                continue(i + 1)
+              } else ()
             }
           })
         )
@@ -357,14 +364,15 @@ def executeTraceCpu(tr: JitTrace, outId: Int, out: Tensor): Void = {
         withForeignPtr(t1.buf, (p1) ->
           withForeignPtr(t2.buf, (p2) ->
             withForeignPtr(out.buf, (po) -> {
-              let i = cellNew(0);
-              while (cellGet(i) < out.numel) {
-                let off = cellGet(i) * 4;
-                safeSetF32(inVals, 0, sys.ffi.readF32Le(p0, off));
-                safeSetF32(inVals, 1, sys.ffi.readF32Le(p1, off));
-                safeSetF32(inVals, 2, sys.ffi.readF32Le(p2, off));
-                evalNodesIntoOut(nodesArr, nNodes, outId, regs, inVals, scVals, po, off);
-                cellSet(i, cellGet(i) + 1)
+              for (i = 0) {
+                if (i < out.numel) {
+                  let off = i * 4;
+                  safeSetF32(inVals, 0, sys.ffi.readF32Le(p0, off));
+                  safeSetF32(inVals, 1, sys.ffi.readF32Le(p1, off));
+                  safeSetF32(inVals, 2, sys.ffi.readF32Le(p2, off));
+                  evalNodesIntoOut(nodesArr, nNodes, outId, regs, inVals, scVals, po, off);
+                  continue(i + 1)
+                } else ()
               }
             })
           )
@@ -374,22 +382,24 @@ def executeTraceCpu(tr: JitTrace, outId: Int, out: Tensor): Void = {
     }
   } else {
     withForeignPtr(out.buf, (po) -> {
-      let i = cellNew(0);
-      while (cellGet(i) < out.numel) {
-        let off = cellGet(i) * 4;
-        let k = cellNew(0);
-        while (cellGet(k) < nIn) {
-          match vecGet(tr.inputs, cellGet(k)) {
-            Some(tin) -> {
-              let v = withForeignPtr(tin.buf, (pi) -> sys.ffi.readF32Le(pi, off));
-              safeSetF32(inVals, cellGet(k), v)
-            },
-            None -> (),
+      for (i = 0) {
+        if (i < out.numel) {
+          let off = i * 4;
+          for (k = 0) {
+            if (k < nIn) {
+              match vecGet(tr.inputs, k) {
+                Some(tin) -> {
+                  let v = withForeignPtr(tin.buf, (pi) -> sys.ffi.readF32Le(pi, off));
+                  safeSetF32(inVals, k, v)
+                },
+                None -> (),
+              };
+              continue(k + 1)
+            } else ()
           };
-          cellSet(k, cellGet(k) + 1)
-        };
-        evalNodesIntoOut(nodesArr, nNodes, outId, regs, inVals, scVals, po, off);
-        cellSet(i, cellGet(i) + 1)
+          evalNodesIntoOut(nodesArr, nNodes, outId, regs, inVals, scVals, po, off);
+          continue(i + 1)
+        } else ()
       }
     })
   }
@@ -397,13 +407,14 @@ def executeTraceCpu(tr: JitTrace, outId: Int, out: Tensor): Void = {
 
 def allInputsMatchNumel(tr: JitTrace, targetNumel: Int): Bool = {
   let ok = cellNew(true);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(tr.inputs) && cellGet(ok)) {
-    match vecGet(tr.inputs, cellGet(i)) {
-      Some(t) -> if (t.numel != targetNumel) cellSet(ok, false) else (),
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(tr.inputs) && cellGet(ok)) {
+      match vecGet(tr.inputs, i) {
+        Some(t) -> if (t.numel != targetNumel) cellSet(ok, false) else (),
+        None -> (),
+      };
+      continue(i + 1)
+    } else ()
   };
   cellGet(ok)
 }
@@ -417,29 +428,30 @@ def checkReachableInputVersions(tr: JitTrace, outId: Int): Void = {
   else {
     let used = arrayNew(n, false);
     arraySet(used, outId, true);
-    let k = cellNew(outId);
-    while (cellGet(k) >= 0) {
-      let idx = cellGet(k);
-      if (arrayGet(used, idx)) {
-        match vecGet(tr.nodes, idx) {
-          Some(IrInput(slot)) -> match vecGet(tr.inputs, slot) {
-            Some(inp) -> checkTapeReadVersion(inp),
+    for (k = outId) {
+      if (k >= 0) {
+        let idx = k;
+        if (arrayGet(used, idx)) {
+          match vecGet(tr.nodes, idx) {
+            Some(IrInput(slot)) -> match vecGet(tr.inputs, slot) {
+              Some(inp) -> checkTapeReadVersion(inp),
+              None -> (),
+            },
+            Some(IrBin(_, a, b)) -> {
+              if (a >= 0 && a < n) arraySet(used, a, true) else ();
+              if (b >= 0 && b < n) arraySet(used, b, true) else ()
+            },
+            Some(IrUnary(_, a)) -> if (a >= 0 && a < n) arraySet(used, a, true) else (),
+            Some(IrScale(a, _)) -> if (a >= 0 && a < n) arraySet(used, a, true) else (),
+            Some(IrAddScalar(a, _)) -> if (a >= 0 && a < n) arraySet(used, a, true) else (),
+            Some(IrPowScalar(a, _)) -> if (a >= 0 && a < n) arraySet(used, a, true) else (),
+            Some(IrClamp(a, _, _)) -> if (a >= 0 && a < n) arraySet(used, a, true) else (),
+            Some(IrLeakyRelu(a, _)) -> if (a >= 0 && a < n) arraySet(used, a, true) else (),
             None -> (),
-          },
-          Some(IrBin(_, a, b)) -> {
-            if (a >= 0 && a < n) arraySet(used, a, true) else ();
-            if (b >= 0 && b < n) arraySet(used, b, true) else ()
-          },
-          Some(IrUnary(_, a)) -> if (a >= 0 && a < n) arraySet(used, a, true) else (),
-          Some(IrScale(a, _)) -> if (a >= 0 && a < n) arraySet(used, a, true) else (),
-          Some(IrAddScalar(a, _)) -> if (a >= 0 && a < n) arraySet(used, a, true) else (),
-          Some(IrPowScalar(a, _)) -> if (a >= 0 && a < n) arraySet(used, a, true) else (),
-          Some(IrClamp(a, _, _)) -> if (a >= 0 && a < n) arraySet(used, a, true) else (),
-          Some(IrLeakyRelu(a, _)) -> if (a >= 0 && a < n) arraySet(used, a, true) else (),
-          None -> (),
-        }
-      } else ();
-      cellSet(k, idx - 1)
+          }
+        } else ();
+        continue(idx - 1)
+      } else ()
     }
   }
 }
@@ -455,13 +467,14 @@ def tryExecuteTrace(tr: JitTrace, symOut: Tensor): Option Tensor = {
         let dev = devId(symOut.device);
         let sig = intToStr(dev) + ":" + buildTraceSignature(tr, symOut.irId);
         let inBufs = vecNew();
-        let i0 = cellNew(0);
-        while (cellGet(i0) < vecLen(tr.inputs)) {
-          match vecGet(tr.inputs, cellGet(i0)) {
-            Some(t) -> vecPush(inBufs, t.buf),
-            None -> (),
-          };
-          cellSet(i0, cellGet(i0) + 1)
+        for (i0 = 0) {
+          if (i0 < vecLen(tr.inputs)) {
+            match vecGet(tr.inputs, i0) {
+              Some(t) -> vecPush(inBufs, t.buf),
+              None -> (),
+            };
+            continue(i0 + 1)
+          } else ()
         };
         match cudaJitTryDispatch(dev, sig, inBufs, out.buf, tr.scalars, out.numel) {
           Some(ranOk) -> {
@@ -490,13 +503,14 @@ def tryExecuteTrace(tr: JitTrace, symOut: Tensor): Option Tensor = {
       else {
         let sig = buildTraceSignature(tr, symOut.irId);
         let inGpus = vecNew();
-        let i = cellNew(0);
-        while (cellGet(i) < vecLen(tr.inputs)) {
-          match vecGet(tr.inputs, cellGet(i)) {
-            Some(t) -> vecPush(inGpus, t.gpuBuf),
-            None -> (),
-          };
-          cellSet(i, cellGet(i) + 1)
+        for (i = 0) {
+          if (i < vecLen(tr.inputs)) {
+            match vecGet(tr.inputs, i) {
+              Some(t) -> vecPush(inGpus, t.gpuBuf),
+              None -> (),
+            };
+            continue(i + 1)
+          } else ()
         };
         if (metalJitTryDispatch(sig, inGpus, out.gpuBuf, tr.scalars, out.numel)) {
           let _ = atomicAdd(gJitCacheHits, 1);
@@ -612,15 +626,16 @@ pub def checkpoint(x: Tensor, fn: Tensor -> Tensor): Tensor = {
           let localTp = beginTape();
           // Reserve slots 0..nOuter-1 as passive leaves so closure-captured outer-tape
           // parameters accumulate their gradients directly at their outer nodeId!
-          let p = cellNew(0);
-          while (cellGet(p) < nOuter) {
-            vecPush(localTp.nodes, TapeNode { bwd: (_) -> Nil });
-            let vCell = match vecGet(outerTp.nodeVersions, cellGet(p)) {
-              Some(vc) -> vc,
-              None -> cellNew(0),
-            };
-            vecPush(localTp.nodeVersions, vCell);
-            cellSet(p, cellGet(p) + 1)
+          for (p = 0) {
+            if (p < nOuter) {
+              vecPush(localTp.nodes, TapeNode { bwd: (_) -> Nil });
+              let vCell = match vecGet(outerTp.nodeVersions, p) {
+                Some(vc) -> vc,
+                None -> cellNew(0),
+              };
+              vecPush(localTp.nodeVersions, vCell);
+              continue(p + 1)
+            } else ()
           };
           let prevRedir = cellGet(outerTp.redirect);
           let prevSnap = cellGet(outerTp.redirectVerSnap);
@@ -644,19 +659,20 @@ pub def checkpoint(x: Tensor, fn: Tensor -> Tensor): Tensor = {
             };
             cellSet(contribs, Cons((xid, gx), cellGet(contribs)))
           } else ();
-          let oid = cellNew(0);
-          while (cellGet(oid) < nOuter) {
-            let id = cellGet(oid);
-            match vecGet(localGrads, id) {
-              Some(Some(gCap)) -> {
-                if (!checkCapturedVersionSnap(outerTp, verSnap, id)) {
-                  recordAdError(outerTp, "in-place modification of captured tensor required by checkpoint recomputation")
-                } else ();
-                cellSet(contribs, Cons((id, gCap), cellGet(contribs)))
-              },
-              _ -> (),
-            };
-            cellSet(oid, id + 1)
+          for (oid = 0) {
+            if (oid < nOuter) {
+              let id = oid;
+              match vecGet(localGrads, id) {
+                Some(Some(gCap)) -> {
+                  if (!checkCapturedVersionSnap(outerTp, verSnap, id)) {
+                    recordAdError(outerTp, "in-place modification of captured tensor required by checkpoint recomputation")
+                  } else ();
+                  cellSet(contribs, Cons((id, gCap), cellGet(contribs)))
+                },
+                _ -> (),
+              };
+              continue(id + 1)
+            } else ()
           };
           cellGet(contribs)
         }

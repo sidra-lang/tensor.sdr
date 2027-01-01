@@ -377,19 +377,20 @@ pub def cudaAdamwBatchApply(
 ): Void = withCudaLock(() -> {
   c_cu_adamw_batch_reset();
   let n = vecLen(pBufs);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let idx = cellGet(i);
-    match (vecGet(pBufs, idx), vecGet(gBufs, idx), vecGet(mBufs, idx), vecGet(vBufs, idx)) {
-      (Some(p), Some(g), Some(m), Some(v)) ->
-        match (vecGet(pOutBufs, idx), vecGet(mOutBufs, idx), vecGet(vOutBufs, idx), vecGet(numels, idx)) {
-          (Some(po), Some(mo), Some(vo), Some(ne)) ->
-            c_cu_adamw_batch_push(p, g, m, v, po, mo, vo, intToI64(ne)),
-          _ -> (),
-        },
-      _ -> (),
-    };
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < n) {
+      let idx = i;
+      match (vecGet(pBufs, idx), vecGet(gBufs, idx), vecGet(mBufs, idx), vecGet(vBufs, idx)) {
+        (Some(p), Some(g), Some(m), Some(v)) ->
+          match (vecGet(pOutBufs, idx), vecGet(mOutBufs, idx), vecGet(vOutBufs, idx), vecGet(numels, idx)) {
+            (Some(po), Some(mo), Some(vo), Some(ne)) ->
+              c_cu_adamw_batch_push(p, g, m, v, po, mo, vo, intToI64(ne)),
+            _ -> (),
+          },
+        _ -> (),
+      };
+      continue(idx + 1)
+    } else ()
   };
   c_cu_adamw_batch_run(dev, lr, b1, b2, eps, wd, bc1, bc2);
   c_cu_sync(dev)
@@ -405,14 +406,15 @@ pub def cudaGradClipBatchApply(
 ): Void = withCudaLock(() -> {
   c_cu_gradclip_batch_reset();
   let n = vecLen(gBufs);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let idx = cellGet(i);
-    match (vecGet(gBufs, idx), vecGet(gOutBufs, idx), vecGet(numels, idx)) {
-      (Some(g), Some(go), Some(ne)) -> c_cu_gradclip_batch_push(g, go, intToI64(ne)),
-      _ -> (),
-    };
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < n) {
+      let idx = i;
+      match (vecGet(gBufs, idx), vecGet(gOutBufs, idx), vecGet(numels, idx)) {
+        (Some(g), Some(go), Some(ne)) -> c_cu_gradclip_batch_push(g, go, intToI64(ne)),
+        _ -> (),
+      };
+      continue(idx + 1)
+    } else ()
   };
   c_cu_gradclip_batch_run(dev, floatToF32(maxNorm));
   c_cu_sync(dev)
@@ -473,18 +475,20 @@ def runCudaJitDispatch(
   nElem: Int
 ): Bool = {
   c_cu_jit_launch_reset();
-  let ii = cellNew(0);
-  while (cellGet(ii) < nIn) {
-    match ptrFromInt(immArrayGet(inAddrs, cellGet(ii))) {
-      Some(p) -> c_cu_jit_launch_push_in_ptr(p),
-      None -> (),
-    };
-    cellSet(ii, cellGet(ii) + 1)
+  for (ii = 0) {
+    if (ii < nIn) {
+      match ptrFromInt(immArrayGet(inAddrs, ii)) {
+        Some(p) -> c_cu_jit_launch_push_in_ptr(p),
+        None -> (),
+      };
+      continue(ii + 1)
+    } else ()
   };
-  let ss = cellNew(0);
-  while (cellGet(ss) < nSc) {
-    c_cu_jit_launch_push_sc(immArrayGet(scArr, cellGet(ss)));
-    cellSet(ss, cellGet(ss) + 1)
+  for (ss = 0) {
+    if (ss < nSc) {
+      c_cu_jit_launch_push_sc(immArrayGet(scArr, ss));
+      continue(ss + 1)
+    } else ()
   };
   let ok = match ptrFromInt(outAddr) {
     Some(p) -> i32ToInt(c_raw_cu_jit_launch_run_ptr(intToI32(dev), kfn, p, intToI32(nElem))) != 0,
@@ -502,25 +506,27 @@ def packCudaJitArgs(
 ): (ImmArray Int64, Int, Int64, ImmArray Float32, Int) = {
   let nIn = vecLen(inBufs);
   let inMut = arrayNew(if (nIn > 0) nIn else 1, intToI64(0));
-  let i0 = cellNew(0);
-  while (cellGet(i0) < nIn) {
-    let idx = cellGet(i0);
-    match vecGet(inBufs, idx) {
-      Some(fp) -> arraySet(inMut, idx, cudaForeignPtrAddr(fp)),
-      None -> (),
-    };
-    cellSet(i0, idx + 1)
+  for (i0 = 0) {
+    if (i0 < nIn) {
+      let idx = i0;
+      match vecGet(inBufs, idx) {
+        Some(fp) -> arraySet(inMut, idx, cudaForeignPtrAddr(fp)),
+        None -> (),
+      };
+      continue(idx + 1)
+    } else ()
   };
   let nSc = vecLen(scalars);
   let scMut = arrayNew(if (nSc > 0) nSc else 1, floatToF32(0.0));
-  let s0 = cellNew(0);
-  while (cellGet(s0) < nSc) {
-    let idx = cellGet(s0);
-    match vecGet(scalars, idx) {
-      Some(v) -> arraySet(scMut, idx, v),
-      None -> (),
-    };
-    cellSet(s0, idx + 1)
+  for (s0 = 0) {
+    if (s0 < nSc) {
+      let idx = s0;
+      match vecGet(scalars, idx) {
+        Some(v) -> arraySet(scMut, idx, v),
+        None -> (),
+      };
+      continue(idx + 1)
+    } else ()
   };
   (arrayFreeze(inMut), nIn, cudaForeignPtrAddr(outBuf), arrayFreeze(scMut), nSc)
 }

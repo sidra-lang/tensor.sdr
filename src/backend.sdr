@@ -98,18 +98,19 @@ pub def bgemmCpu(
     withForeignPtr(a, (pa) ->
       withForeignPtr(b, (pb) ->
         withForeignPtr(c, (pc) -> {
-          let i = cellNew(0);
-          while (cellGet(i) < batch) {
-            let bi = cellGet(i);
-            c_cblas_sgemm(
-              101, ta, tb, m, n, k,
-              alpha,
-              sys.ffi.offset(pa, bi * strideA), lda,
-              sys.ffi.offset(pb, bi * strideB), ldb,
-              beta,
-              sys.ffi.offset(pc, bi * strideC), n
-            );
-            cellSet(i, bi + 1)
+          for (i = 0) {
+            if (i < batch) {
+              let bi = i;
+              c_cblas_sgemm(
+                101, ta, tb, m, n, k,
+                alpha,
+                sys.ffi.offset(pa, bi * strideA), lda,
+                sys.ffi.offset(pb, bi * strideB), ldb,
+                beta,
+                sys.ffi.offset(pc, bi * strideC), n
+              );
+              continue(bi + 1)
+            } else ()
           }
         })
       )

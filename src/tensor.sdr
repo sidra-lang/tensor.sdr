@@ -249,25 +249,26 @@ def materializeDependentsOf(tr: JitTrace, targetId: Int): Void = {
   else {
     let dep = arrayNew(n, false);
     arraySet(dep, targetId, true);
-    let i = cellNew(targetId + 1);
-    while (cellGet(i) < n) {
-      let idx = cellGet(i);
-      let isDep = match vecGet(tr.nodes, idx) {
-        Some(IrBin(_, a, b)) -> (a >= 0 && a < n && arrayGet(dep, a)) || (b >= 0 && b < n && arrayGet(dep, b)),
-        Some(IrUnary(_, a)) -> a >= 0 && a < n && arrayGet(dep, a),
-        Some(IrScale(a, _)) -> a >= 0 && a < n && arrayGet(dep, a),
-        Some(IrAddScalar(a, _)) -> a >= 0 && a < n && arrayGet(dep, a),
-        Some(IrPowScalar(a, _)) -> a >= 0 && a < n && arrayGet(dep, a),
-        Some(IrClamp(a, _, _)) -> a >= 0 && a < n && arrayGet(dep, a),
-        Some(IrLeakyRelu(a, _)) -> a >= 0 && a < n && arrayGet(dep, a),
-        _ -> false,
-      };
-      if (isDep) {
-        arraySet(dep, idx, true);
-        let _ = materializeNode(tr, idx);
-        ()
-      } else ();
-      cellSet(i, idx + 1)
+    for (i = targetId + 1) {
+      if (i < n) {
+        let idx = i;
+        let isDep = match vecGet(tr.nodes, idx) {
+          Some(IrBin(_, a, b)) -> (a >= 0 && a < n && arrayGet(dep, a)) || (b >= 0 && b < n && arrayGet(dep, b)),
+          Some(IrUnary(_, a)) -> a >= 0 && a < n && arrayGet(dep, a),
+          Some(IrScale(a, _)) -> a >= 0 && a < n && arrayGet(dep, a),
+          Some(IrAddScalar(a, _)) -> a >= 0 && a < n && arrayGet(dep, a),
+          Some(IrPowScalar(a, _)) -> a >= 0 && a < n && arrayGet(dep, a),
+          Some(IrClamp(a, _, _)) -> a >= 0 && a < n && arrayGet(dep, a),
+          Some(IrLeakyRelu(a, _)) -> a >= 0 && a < n && arrayGet(dep, a),
+          _ -> false,
+        };
+        if (isDep) {
+          arraySet(dep, idx, true);
+          let _ = materializeNode(tr, idx);
+          ()
+        } else ();
+        continue(idx + 1)
+      } else ()
     }
   }
 }
@@ -413,24 +414,19 @@ pub verified def tryBroadcastShape(a: List Int, b: List Int): Option (List Int) 
   let lb = len(b);
   let pa = if (la < lb) padOnes(a, lb - la) else a;
   let pb = if (lb < la) padOnes(b, la - lb) else b;
-  let ca = cellNew(pa);
-  let cb = cellNew(pb);
-  let acc = cellNew(Nil);
-  let ok = cellNew(true);
-  while (cellGet(ok) && match (cellGet(ca), cellGet(cb)) { (Cons(_, _), Cons(_, _)) -> true, _ -> false }) {
-    match (cellGet(ca), cellGet(cb)) {
-      (Cons(da, ra), Cons(db, rb)) -> {
-        if (da == db) cellSet(acc, Cons(da, cellGet(acc)))
-        else if (da == 1) cellSet(acc, Cons(db, cellGet(acc)))
-        else if (db == 1) cellSet(acc, Cons(da, cellGet(acc)))
-        else cellSet(ok, false);
-        cellSet(ca, ra);
-        cellSet(cb, rb)
-      },
-      _ -> (),
-    }
+  let (acc, ok) = for (ca = pa, cb = pb, acc = Nil, ok = true) {
+    if (ok) {
+      match (ca, cb) {
+        (Cons(da, ra), Cons(db, rb)) ->
+          if (da == db) continue(ra, rb, Cons(da, acc), true)
+          else if (da == 1) continue(ra, rb, Cons(db, acc), true)
+          else if (db == 1) continue(ra, rb, Cons(da, acc), true)
+          else (acc, false),
+        _ -> (acc, ok),
+      }
+    } else (acc, false)
   };
-  if (cellGet(ok)) Some(listRev(cellGet(acc))) else None
+  if (ok) Some(listRev(acc)) else None
 }
 
 pub def broadcastShape(a: List Int, b: List Int): List Int = match tryBroadcastShape(a, b) {
@@ -448,23 +444,15 @@ pub verified def broadcastStrides(inShape: List Int, outShape: List Int): List I
   let padded = if (nin < nd) padOnes(inShape, nd - nin) else inShape;
   let revIn = listRev(padded);
   let revOut = listRev(outShape);
-  let ci = cellNew(revIn);
-  let co = cellNew(revOut);
-  let stride = cellNew(1);
-  let res = cellNew(Nil);
-  while (match (cellGet(ci), cellGet(co)) { (Cons(_, _), Cons(_, _)) -> true, _ -> false }) {
-    match (cellGet(ci), cellGet(co)) {
+  for (ci = revIn, co = revOut, stride = 1, res = Nil) {
+    match (ci, co) {
       (Cons(di, ri), Cons(dout, ro)) -> {
-        let s = if (di == 1 && dout > 1) 0 else cellGet(stride);
-        cellSet(res, Cons(s, cellGet(res)));
-        cellSet(stride, cellGet(stride) * di);
-        cellSet(ci, ri);
-        cellSet(co, ro)
+        let s = if (di == 1 && dout > 1) 0 else stride;
+        continue(ri, ro, stride * di, Cons(s, res))
       },
-      _ -> (),
+      _ -> res,
     }
-  };
-  cellGet(res)
+  }
 }
 
 pub def packI32List(xs: List Int): ForeignPtr = {
@@ -472,14 +460,11 @@ pub def packI32List(xs: List Int): ForeignPtr = {
   let nb = intToI64(if (n > 0) n * 4 else 4);
   let fp = allocBuf(Cpu, nb);
   withForeignPtr(fp, (sp) -> {
-    let cur = cellNew(xs);
-    let i = cellNew(0);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-      match cellGet(cur) {
+    for (cur = xs, i = 0) {
+      match cur {
         Cons(v, r) -> {
-          sys.ffi.writeI32Le(sp, cellGet(i) * 4, v);
-          cellSet(i, cellGet(i) + 1);
-          cellSet(cur, r)
+          sys.ffi.writeI32Le(sp, i * 4, v);
+          continue(r, i + 1)
         },
         Nil -> (),
       }
@@ -658,10 +643,11 @@ pub def randn(sh: List Int, seed: Int64, std: Float): Tensor = randnOn(sh, seed,
 pub def arange(n: Int): Tensor = {
   let t = zerosOn([n], Cpu);
   withForeignPtr(t.buf, (sp) -> {
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-      sys.ffi.writeF32Le(sp, cellGet(i) * 4, intToF32(cellGet(i)));
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (i < n) {
+        sys.ffi.writeF32Le(sp, i * 4, intToF32(i));
+        continue(i + 1)
+      } else ()
     }
   });
   t
@@ -670,14 +656,11 @@ pub def arange(n: Int): Tensor = {
 pub def fromList(sh: List Int, xs: List Float): Tensor = {
   let t = zerosOn(sh, Cpu);
   withForeignPtr(t.buf, (sp) -> {
-    let cur = cellNew(xs);
-    let i = cellNew(0);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-      match cellGet(cur) {
+    for (cur = xs, i = 0) {
+      match cur {
         Cons(v, r) -> {
-          sys.ffi.writeF32Le(sp, cellGet(i) * 4, floatToF32(v));
-          cellSet(i, cellGet(i) + 1);
-          cellSet(cur, r)
+          sys.ffi.writeF32Le(sp, i * 4, floatToF32(v));
+          continue(r, i + 1)
         },
         Nil -> (),
       }
@@ -692,14 +675,11 @@ pub def fromI32ListOn(sh: List Int, xs: List Int, dev: Device): IntTensor = {
   let hostBuf = allocBuf(Cpu, nb);
   if (nb >= 4096 && len(xs) < n) zeroForeignBuf(hostBuf, nb) else ();
   withForeignPtr(hostBuf, (sp) -> {
-    let cur = cellNew(xs);
-    let i = cellNew(0);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-      match cellGet(cur) {
+    for (cur = xs, i = 0) {
+      match cur {
         Cons(v, r) -> {
-          sys.ffi.writeI32Le(sp, cellGet(i) * 4, v);
-          cellSet(i, cellGet(i) + 1);
-          cellSet(cur, r)
+          sys.ffi.writeI32Le(sp, i * 4, v);
+          continue(r, i + 1)
         },
         Nil -> (),
       }
@@ -807,11 +787,12 @@ pub def toImmArray(t0: Tensor): ImmArray Float32 = {
       let n = t.numel;
       let arr = arrayNew(n, floatToF32(0.0));
       withForeignPtr(t.buf, (sp) -> {
-        let i = cellNew(0);
-        while (cellGet(i) < n) {
-          let idx = cellGet(i);
-          arraySet(arr, idx, sys.ffi.readF32Le(sp, idx * 4));
-          cellSet(i, idx + 1)
+        for (i = 0) {
+          if (i < n) {
+            let idx = i;
+            arraySet(arr, idx, sys.ffi.readF32Le(sp, idx * 4));
+            continue(idx + 1)
+          } else ()
         }
       });
       arrayFreeze(arr)
@@ -820,44 +801,38 @@ pub def toImmArray(t0: Tensor): ImmArray Float32 = {
 }
 
 def checkedShapeNumel(opName: String, sh: List Int): Int = {
-  let cur = cellNew(sh);
-  let hasZero = cellNew(false);
-  while (match cellGet(cur) { Nil -> false, _ -> true }) {
-    match cellGet(cur) {
-      Cons(d, r) -> {
+  let hasZero = for (cur = sh, hasZero = false) {
+    match cur {
+      Cons(d, r) ->
         if (d < 0) {
           printLn("[tensor] FATAL: " + opName + " requires non-negative shape dimensions");
-          sys.proc.exit(1)
-        } else if (d == 0) {
-          cellSet(hasZero, true)
-        } else ();
-        cellSet(cur, r)
-      },
-      Nil -> (),
+          sys.proc.exit(1);
+          hasZero
+        } else {
+          continue(r, hasZero || d == 0)
+        },
+      Nil -> hasZero,
     }
   };
-  if (cellGet(hasZero)) 0
+  if (hasZero) 0
   else {
-    let cur2 = cellNew(sh);
-    let acc = cellNew(intToI64(1));
-    while (match cellGet(cur2) { Nil -> false, _ -> true }) {
-      match cellGet(cur2) {
+    let acc = for (cur2 = sh, acc = intToI64(1)) {
+      match cur2 {
         Cons(d, r) -> {
           let d64 = intToI64(d);
-          let curAcc = cellGet(acc);
           // Ensure numel * 4 bytes fits in signed 64-bit integer
-          if (curAcc > intToI64(2305843009213693951) / d64) {
+          if (acc > intToI64(2305843009213693951) / d64) {
             printLn("[tensor] FATAL: " + opName + " shape byte size overflows Int64");
-            sys.proc.exit(1)
+            sys.proc.exit(1);
+            acc
           } else {
-            cellSet(acc, curAcc * d64)
-          };
-          cellSet(cur2, r)
+            continue(r, acc * d64)
+          }
         },
-        Nil -> (),
+        Nil -> acc,
       }
     };
-    i64ToInt(cellGet(acc))
+    i64ToInt(acc)
   }
 }
 
@@ -872,11 +847,12 @@ pub def fromImmArrayOn(sh: List Int, arr: ImmArray Float32, dev: Device): Tensor
   } else ();
   let hostBuf = allocBuf(Cpu, intToI64(n) * intToI64(4));
   withForeignPtr(hostBuf, (sp) -> {
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-      let idx = cellGet(i);
-      sys.ffi.writeF32Le(sp, idx * 4, immArrayGet(arr, idx));
-      cellSet(i, idx + 1)
+    for (i = 0) {
+      if (i < n) {
+        let idx = i;
+        sys.ffi.writeF32Le(sp, idx * 4, immArrayGet(arr, idx));
+        continue(idx + 1)
+      } else ()
     }
   });
   tensorFromHostBufOn(sh, hostBuf, dev)
@@ -911,11 +887,12 @@ pub def toList(t0: Tensor): List Float = {
       syncDevice(t.device);
       withForeignPtr(t.buf, (sp) -> {
         let acc = cellNew(Nil);
-        let i = cellNew(t.numel - 1);
-        while (cellGet(i) >= 0) {
-          let v = f32ToFloat(sys.ffi.readF32Le(sp, cellGet(i) * 4));
-          cellSet(acc, Cons(v, cellGet(acc)));
-          cellSet(i, cellGet(i) - 1)
+        for (i = t.numel - 1) {
+          if (i >= 0) {
+            let v = f32ToFloat(sys.ffi.readF32Le(sp, i * 4));
+            cellSet(acc, Cons(v, cellGet(acc)));
+            continue(i - 1)
+          } else ()
         };
         cellGet(acc)
       })
@@ -1056,17 +1033,13 @@ def resolveRawTape(refOpt: Option TapeRef): Option Tape = match refOpt {
   },
 }
 
-def followTapeRedirect(tp0: Tape): Tape = {
-  let cur = cellNew(tp0);
-  let cont = cellNew(true);
-  while (cellGet(cont)) {
-    match cellGet((cellGet(cur)).redirect) {
-      Some(nextTp) -> cellSet(cur, nextTp),
-      None -> cellSet(cont, false),
+def followTapeRedirect(tp0: Tape): Tape =
+  for (cur = tp0) {
+    match cellGet(cur.redirect) {
+      Some(nextTp) -> continue(nextTp),
+      None -> cur,
     }
-  };
-  cellGet(cur)
-}
+  }
 
 pub def resolveTape(t: Tensor): Option Tape =
   if (t.nodeId < 0) None
@@ -1079,26 +1052,22 @@ pub def resolveTape(t: Tensor): Option Tape =
   }
 
 // Choose the innermost (highest `id`) active recording tape among all inputs.
-pub def findActiveTape(inputs: List Tensor): Option Tape = {
-  let best: Cell (Option Tape) = cellNew(None);
-  let cur = cellNew(inputs);
-  while (match cellGet(cur) { Nil -> false, _ -> true }) {
-    match cellGet(cur) {
+pub def findActiveTape(inputs: List Tensor): Option Tape =
+  for (cur = inputs, best: Option Tape = None) {
+    match cur {
       Cons(t, rest) -> {
-        match resolveTape(t) {
-          Some(tp) -> match cellGet(best) {
-            None -> cellSet(best, Some(tp)),
-            Some(b) -> if (tp.id > b.id) cellSet(best, Some(tp)) else (),
+        let nextBest = match resolveTape(t) {
+          Some(tp) -> match best {
+            None -> Some(tp),
+            Some(b) -> if (tp.id > b.id) Some(tp) else best,
           },
-          None -> (),
+          None -> best,
         };
-        cellSet(cur, rest)
+        continue(rest, nextBest)
       },
-      Nil -> (),
+      Nil -> best,
     }
-  };
-  cellGet(best)
-}
+  }
 
 /// Return `true` when `t` is bound to the active recording tape `tpOpt` and
 /// therefore requires reverse-mode gradient computation. Returns `false` for
@@ -1118,14 +1087,15 @@ pub def tapeNeedsGrad(tpOpt: Option Tape, t: Tensor): Bool = match tpOpt {
 pub def snapshotTapeVersions(tp: Tape): ImmArray Int = {
   let n = vecLen(tp.nodeVersions);
   let arr = arrayNew(n, 0);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let idx = cellGet(i);
-    match vecGet(tp.nodeVersions, idx) {
-      Some(vc) -> arraySet(arr, idx, cellGet(vc)),
-      None -> (),
-    };
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < n) {
+      let idx = i;
+      match vecGet(tp.nodeVersions, idx) {
+        Some(vc) -> arraySet(arr, idx, cellGet(vc)),
+        None -> (),
+      };
+      continue(idx + 1)
+    } else ()
   };
   arrayFreeze(arr)
 }
@@ -1184,27 +1154,18 @@ pub def stampLeaf(tp: Tape, t: Tensor): Tensor = {
 }
 
 def zipBoundGrads(tp: Tape, ids: List Int, grads: List Tensor): List (Int, Tensor) = {
-  let accRev = cellNew(Nil);
-  let ci = cellNew(ids);
-  let cg = cellNew(grads);
-  while (match (cellGet(ci), cellGet(cg)) { (Cons(_, _), Cons(_, _)) -> true, _ -> false }) {
-    match (cellGet(ci), cellGet(cg)) {
-      (Cons(id, ri), Cons(g, rg)) -> {
-        if (id >= 0) cellSet(accRev, Cons((id, g), cellGet(accRev))) else ();
-        cellSet(ci, ri);
-        cellSet(cg, rg)
-      },
-      _ -> (),
+  let (accRev, mismatch) = for (ci = ids, cg = grads, accRev = Nil) {
+    match (ci, cg) {
+      (Cons(id, ri), Cons(g, rg)) ->
+        continue(ri, rg, if (id >= 0) Cons((id, g), accRev) else accRev),
+      (Nil, Nil) -> (accRev, false),
+      _ -> (accRev, true),
     }
-  };
-  let mismatch = match (cellGet(ci), cellGet(cg)) {
-    (Nil, Nil) -> false,
-    _ -> true,
   };
   if (mismatch) {
     recordAdError(tp, "customVjp backward returned gradient count mismatch")
   } else ();
-  listRev(cellGet(accRev))
+  listRev(accRev)
 }
 
 /// Register a custom VJP node on the innermost active tape among `inputs`.
@@ -1213,24 +1174,15 @@ def zipBoundGrads(tp: Tape, ids: List Int, grads: List Tensor): List (Int, Tenso
 pub def customVjp(inputs: List Tensor, out: Tensor, bwdFn: Tensor -> List Tensor): Tensor = {
   // Always verify storage versions of all inputs (including detached outer-tape aliases
   // like `square(detach(w))` where no input is active on a tape) before branching on tape presence.
-  let cv = cellNew(inputs);
-  while (match cellGet(cv) { Nil -> false, _ -> true }) {
-    match cellGet(cv) {
-      Cons(inp, rest) -> {
-        checkTapeReadVersion(inp);
-        cellSet(cv, rest)
-      },
-      Nil -> (),
-    }
+  for inp in inputs {
+    checkTapeReadVersion(inp)
   };
   match findActiveTape(inputs) {
     None -> out,
     Some(tp) -> {
       // Bind each input's nodeId ONLY if it resolves to `tp` (directly or via checkpoint redirect).
-      let idsRev = cellNew(Nil);
-      let cur = cellNew(inputs);
-      while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
+      let idsRev = for (cur = inputs, idsRev = Nil) {
+        match cur {
           Cons(inp, rest) -> {
             let boundId = if (inp.nodeId < 0) -1 else match resolveRawTape(inp.tapeRef) {
               None -> -1,
@@ -1239,13 +1191,12 @@ pub def customVjp(inputs: List Tensor, out: Tensor, bwdFn: Tensor -> List Tensor
                 if (effTp.id == tp.id) inp.nodeId else -1
               },
             };
-            cellSet(idsRev, Cons(boundId, cellGet(idsRev)));
-            cellSet(cur, rest)
+            continue(rest, Cons(boundId, idsRev))
           },
-          Nil -> (),
+          Nil -> idsRev,
         }
       };
-      let boundIds = listRev(cellGet(idsRev));
+      let boundIds = listRev(idsRev);
       let id = vecLen(tp.nodes);
       vecPush(tp.nodes, TapeNode { bwd: (g: Tensor) -> zipBoundGrads(tp, boundIds, bwdFn(g)) });
       vecPush(tp.nodeVersions, out.version);
@@ -1288,10 +1239,11 @@ pub def runBackwardWithSeed(tp: Tape, loss: Tensor, seedGrad: Tensor): Vec (Opti
   let n = vecLen(tp.nodes);
   let grads = vecNew();
   let owned = arrayNew(if (n > 0) n else 1, false);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    vecPush(grads, None);
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n) {
+      vecPush(grads, None);
+      continue(i + 1)
+    } else ()
   };
   let lossOnTp = loss.nodeId >= 0 && loss.nodeId < n && match resolveRawTape(loss.tapeRef) {
     Some(ltp) -> followTapeRedirect(ltp).id == tp.id,
@@ -1300,41 +1252,33 @@ pub def runBackwardWithSeed(tp: Tape, loss: Tensor, seedGrad: Tensor): Vec (Opti
   if (lossOnTp) {
     vecSet(grads, loss.nodeId, Some(seedGrad))
   } else ();
-  let k = cellNew(n - 1);
-  while (cellGet(k) >= 0) {
-    let idx = cellGet(k);
-    match vecGet(grads, idx) {
-      Some(Some(gOut)) -> match vecGet(tp.nodes, idx) {
-        Some(node) -> {
-          let contribs = node.bwd(gOut);
-          let cur = cellNew(contribs);
-          while (match cellGet(cur) { Nil -> false, _ -> true }) {
-            match cellGet(cur) {
-              Cons((inId, gIn), rest) -> {
-                if (inId >= 0 && inId < n) {
-                  match vecGet(grads, inId) {
-                    Some(Some(existing)) ->
-                      if (safeGetBool(owned, inId)) {
-                        axpyInPlace(1.0, gIn, existing)
-                      } else {
-                        let acc = addSameRaw(existing, gIn);
-                        vecSet(grads, inId, Some(acc));
-                        safeSetBool(owned, inId, true)
-                      },
-                    _ -> vecSet(grads, inId, Some(gIn)),
-                  }
-                } else ();
-                cellSet(cur, rest)
-              },
-              Nil -> (),
+  for (idx = n - 1) {
+    if (idx >= 0) {
+      match vecGet(grads, idx) {
+        Some(Some(gOut)) -> match vecGet(tp.nodes, idx) {
+          Some(node) -> {
+            for (inId, gIn) in node.bwd(gOut) {
+              if (inId >= 0 && inId < n) {
+                match vecGet(grads, inId) {
+                  Some(Some(existing)) ->
+                    if (safeGetBool(owned, inId)) {
+                      axpyInPlace(1.0, gIn, existing)
+                    } else {
+                      let acc = addSameRaw(existing, gIn);
+                      vecSet(grads, inId, Some(acc));
+                      safeSetBool(owned, inId, true)
+                    },
+                  _ -> vecSet(grads, inId, Some(gIn)),
+                }
+              } else ()
             }
-          }
+          },
+          None -> (),
         },
-        None -> (),
-      },
-      _ -> (),
-    };
-    cellSet(k, idx - 1)
+        _ -> (),
+      };
+      continue(idx - 1)
+    } else ()
   };
   grads
 }
@@ -1368,43 +1312,36 @@ pub def toBf16Weight(w0: Tensor): Bf16Weight = {
 
 def checkedNonNegShapeProd(opName: String, shape: List Int): Int64 = {
   // Pass 1: validate every dimension is non-negative and detect zero before multiplying.
-  let cur = cellNew(shape);
-  let hasZero = cellNew(false);
-  while (match cellGet(cur) { Nil -> false, _ -> true }) {
-    match cellGet(cur) {
-      Cons(d, r) -> {
+  let hasZero = for (cur = shape, hasZero = false) {
+    match cur {
+      Cons(d, r) ->
         if (d < 0) {
           printLn("[tensor] FATAL: " + opName + " negative dimension in shape");
-          sys.proc.exit(1)
-        } else if (d == 0) {
-          cellSet(hasZero, true)
-        } else ();
-        cellSet(cur, r)
-      },
-      Nil -> (),
+          sys.proc.exit(1);
+          hasZero
+        } else {
+          continue(r, hasZero || d == 0)
+        },
+      Nil -> hasZero,
     }
   };
-  if (cellGet(hasZero)) intToI64(0)
+  if (hasZero) intToI64(0)
   else {
-    let cur2 = cellNew(shape);
-    let acc = cellNew(intToI64(1));
-    while (match cellGet(cur2) { Nil -> false, _ -> true }) {
-      match cellGet(cur2) {
+    for (cur2 = shape, acc = intToI64(1)) {
+      match cur2 {
         Cons(d, r) -> {
           let d64 = intToI64(d);
-          let curAcc = cellGet(acc);
-          if (curAcc > intToI64(4611686018427387903) / d64) {
+          if (acc > intToI64(4611686018427387903) / d64) {
             printLn("[tensor] FATAL: " + opName + " shape element count overflow");
-            sys.proc.exit(1)
+            sys.proc.exit(1);
+            acc
           } else {
-            cellSet(acc, curAcc * d64)
-          };
-          cellSet(cur2, r)
+            continue(r, acc * d64)
+          }
         },
-        Nil -> (),
+        Nil -> acc,
       }
-    };
-    cellGet(acc)
+    }
   }
 }
 

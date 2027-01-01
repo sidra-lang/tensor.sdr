@@ -156,12 +156,13 @@ pub def initCausalLM(cfg: LMConfig, r: Rng): (CausalLM, Rng) = {
   let (emb, r1) = initEmbedding(cfg.vocabSize, cfg.hiddenSize, cfg.device, r);
   let rCur = cellNew(r1);
   let layersRev = cellNew(Nil);
-  let i = cellNew(0);
-  while (cellGet(i) < cfg.numLayers) {
-    let (blk, rNext) = initTransformerBlock(cfg, cellGet(rCur));
-    cellSet(layersRev, Cons(blk, cellGet(layersRev)));
-    cellSet(rCur, rNext);
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < cfg.numLayers) {
+      let (blk, rNext) = initTransformerBlock(cfg, cellGet(rCur));
+      cellSet(layersRev, Cons(blk, cellGet(layersRev)));
+      cellSet(rCur, rNext);
+      continue(i + 1)
+    } else ()
   };
   let (head, rFinal) = initLinear(cfg.hiddenSize, cfg.vocabSize, false, cfg.device, cellGet(rCur));
   let m = TransformerModel {
@@ -228,16 +229,12 @@ pub def blockFwd(blk: TransformerBlock, x: Tensor): Tensor = {
 }
 
 pub def causalLMFwd(lm: CausalLM, ids: IntTensor): Tensor = {
-  let h = cellNew(embeddingFwd(lm.model.embed_tokens, ids));
-  let cur = cellNew(lm.model.layers);
-  while (match cellGet(cur) { Nil -> false, _ -> true }) {
-    match cellGet(cur) {
-      Cons(blk, r) -> {
-        cellSet(h, blockFwd(blk, cellGet(h)));
-        cellSet(cur, r)
-      },
-      Nil -> (),
+  let h0 = embeddingFwd(lm.model.embed_tokens, ids);
+  let h = for (cur = lm.model.layers, acc = h0) {
+    match cur {
+      Cons(blk, r) -> continue(r, blockFwd(blk, acc)),
+      Nil -> acc,
     }
   };
-  linearFwd(lm.lm_head, rmsNormFwd(lm.model.norm, cellGet(h)))
+  linearFwd(lm.lm_head, rmsNormFwd(lm.model.norm, h))
 }

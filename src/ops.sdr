@@ -66,55 +66,43 @@ use tensor.metal.{
 
 // Coalesce `(outShape, aStrides, bStrides)` by dropping size-1 axes and merging
 // contiguous adjacent axes (from innermost outward), minimizing rank for SIMD dispatch.
-def coalesceBcast2(sh: List Int, sa: List Int, sb: List Int): List (Int, Int, Int) = {
-  let csh = cellNew(listRev(sh));
-  let csa = cellNew(listRev(sa));
-  let csb = cellNew(listRev(sb));
-  let acc = cellNew(Nil);
-  while (match (cellGet(csh), cellGet(csa), cellGet(csb)) { (Cons(_, _), Cons(_, _), Cons(_, _)) -> true, _ -> false }) {
-    match (cellGet(csh), cellGet(csa), cellGet(csb)) {
+def coalesceBcast2(sh: List Int, sa: List Int, sb: List Int): List (Int, Int, Int) =
+  for (csh = listRev(sh), csa = listRev(sa), csb = listRev(sb), acc = Nil) {
+    match (csh, csa, csb) {
       (Cons(d, rsh), Cons(xa, rsa), Cons(xb, rsb)) -> {
-        if (d != 1) {
-          match cellGet(acc) {
-            Cons((dn, xan, xbn), rest) ->
-              if (xa == xan * dn && xb == xbn * dn) cellSet(acc, Cons((d * dn, xan, xbn), rest))
-              else cellSet(acc, Cons((d, xa, xb), cellGet(acc))),
-            Nil -> cellSet(acc, Cons((d, xa, xb), Nil)),
-          }
-        } else ();
-        cellSet(csh, rsh);
-        cellSet(csa, rsa);
-        cellSet(csb, rsb)
+        let nextAcc =
+          if (d != 1) {
+            match acc {
+              Cons((dn, xan, xbn), rest) ->
+                if (xa == xan * dn && xb == xbn * dn) Cons((d * dn, xan, xbn), rest)
+                else Cons((d, xa, xb), acc),
+              Nil -> Cons((d, xa, xb), Nil),
+            }
+          } else acc;
+        continue(rsh, rsa, rsb, nextAcc)
       },
-      _ -> (),
+      _ -> acc,
     }
-  };
-  cellGet(acc)
-}
+  }
 
-def coalesceReduce1(sh: List Int, sd: List Int): List (Int, Int) = {
-  let csh = cellNew(listRev(sh));
-  let csd = cellNew(listRev(sd));
-  let acc = cellNew(Nil);
-  while (match (cellGet(csh), cellGet(csd)) { (Cons(_, _), Cons(_, _)) -> true, _ -> false }) {
-    match (cellGet(csh), cellGet(csd)) {
+def coalesceReduce1(sh: List Int, sd: List Int): List (Int, Int) =
+  for (csh = listRev(sh), csd = listRev(sd), acc = Nil) {
+    match (csh, csd) {
       (Cons(d, rsh), Cons(xd, rsd)) -> {
-        if (d != 1) {
-          match cellGet(acc) {
-            Cons((dn, xdn), rest) ->
-              if (xd == xdn * dn) cellSet(acc, Cons((d * dn, xdn), rest))
-              else cellSet(acc, Cons((d, xd), cellGet(acc))),
-            Nil -> cellSet(acc, Cons((d, xd), Nil)),
-          }
-        } else ();
-        cellSet(csh, rsh);
-        cellSet(csd, rsd)
+        let nextAcc =
+          if (d != 1) {
+            match acc {
+              Cons((dn, xdn), rest) ->
+                if (xd == xdn * dn) Cons((d * dn, xdn), rest)
+                else Cons((d, xd), acc),
+              Nil -> Cons((d, xd), Nil),
+            }
+          } else acc;
+        continue(rsh, rsd, nextAcc)
       },
-      _ -> (),
+      _ -> acc,
     }
-  };
-  cellGet(acc)
-}
+  }
 
 def dispatchCpuBcastBinop(op: Int, outSh: List Int, aSh: List Int, bSh: List Int, a: Tensor, b: Tensor, out: Tensor): Void = {
   let saList = broadcastStrides(aSh, outSh);
@@ -207,22 +195,13 @@ def dispatchCpuBcastReduceSum(srcSh: List Int, targetSh: List Int, g: Tensor, ou
   }
 
 def splitCoal3(coal: List (Int, Int, Int)): (List Int, List Int, List Int) = {
-  let shRev = cell Nil;
-  let saRev = cell Nil;
-  let sbRev = cell Nil;
-  let cur = cell coal;
-  while (match @cur { Nil -> false, _ -> true }) {
-    match @cur {
-      Cons((d, sa, sb), r) -> {
-        shRev <- Cons(d, @shRev);
-        saRev <- Cons(sa, @saRev);
-        sbRev <- Cons(sb, @sbRev);
-        cur <- r
-      },
-      Nil -> (),
+  let (shRev, saRev, sbRev) = for (cur = coal, shRev = Nil, saRev = Nil, sbRev = Nil) {
+    match cur {
+      Cons((d, sa, sb), r) -> continue(r, Cons(d, shRev), Cons(sa, saRev), Cons(sb, sbRev)),
+      Nil -> (shRev, saRev, sbRev),
     }
   };
-  (listRev(@shRev), listRev(@saRev), listRev(@sbRev))
+  (listRev(shRev), listRev(saRev), listRev(sbRev))
 }
 
 def dispatchMetalBcastNd(op: Int, coal: List (Int, Int, Int), outSh: List Int, aSh: List Int, bSh: List Int, a: Tensor, b: Tensor, out: Tensor): Void = {
@@ -264,35 +243,17 @@ def dispatchMetalBcastBinop(op: Int, outSh: List Int, aSh: List Int, bSh: List I
 }
 
 def dispatchMetalReduceNd(coal: List (Int, Int), srcSh: List Int, targetSh: List Int, g: Tensor, out: Tensor): Void = {
-  let presDims = cell Nil;
-  let presStrides = cell Nil;
-  let redDims = cell Nil;
-  let redStrides = cell Nil;
-  let srcStride = cell 1;
-  let redTotal = cell 1;
-  let cur = cell listRev(coal);
-  while (match @cur { Nil -> false, _ -> true }) {
-    match @cur {
-      Cons((d, sd), r) -> {
-        let st = @srcStride;
-        if (sd == 0) {
-          redDims <- Cons(d, @redDims);
-          redStrides <- Cons(st, @redStrides);
-          redTotal <- @redTotal * d
-        } else {
-          presDims <- Cons(d, @presDims);
-          presStrides <- Cons(st, @presStrides)
-        };
-        srcStride <- st * d;
-        cur <- r
-      },
-      Nil -> (),
-    }
-  };
-  let pd = @presDims;
-  let rd = @redDims;
+  let (pd, presStrides, rd, redStrides, _, redTotal) =
+    for (cur = listRev(coal), presDims = Nil, presStrides = Nil, redDims = Nil, redStrides = Nil, srcStride = 1, redTotal = 1) {
+      match cur {
+        Cons((d, sd), r) ->
+          if (sd == 0) continue(r, presDims, presStrides, Cons(d, redDims), Cons(srcStride, redStrides), srcStride * d, redTotal * d)
+          else continue(r, Cons(d, presDims), Cons(srcStride, presStrides), redDims, redStrides, srcStride * d, redTotal),
+        Nil -> (presDims, presStrides, redDims, redStrides, srcStride, redTotal),
+      }
+    };
   if (len(pd) <= 16 && len(rd) <= 16) {
-    metalBcastReduceNd(out.numel, @redTotal, pd, @presStrides, rd, @redStrides, g.gpuBuf, out.gpuBuf)
+    metalBcastReduceNd(out.numel, redTotal, pd, presStrides, rd, redStrides, g.gpuBuf, out.gpuBuf)
   } else {
     syncDevice(g.device);
     dispatchCpuBcastReduceSum(srcSh, targetSh, g, out)
@@ -714,43 +675,39 @@ def lastDimOf(sh: List Int): Int = match sh {
 
 def checkedLeadingProdI32(opName: String, sh: List Int): Int = {
   // Pass 1: validate all leading dims are non-negative and detect zero before multiplying.
-  let cur = cellNew(sh);
-  let hasZero = cellNew(false);
-  while (match cellGet(cur) { Nil -> false, Cons(_, Nil) -> false, _ -> true }) {
-    match cellGet(cur) {
-      Cons(d, r) -> {
+  let hasZero = for (cur = sh, hasZero = false) {
+    match cur {
+      Cons(_, Nil) -> hasZero,
+      Cons(d, r) ->
         if (d < 0) {
           printLn("[tensor.ops] FATAL: " + opName + " negative dimension in activation shape");
-          sys.proc.exit(1)
-        } else if (d == 0) {
-          cellSet(hasZero, true)
-        } else ();
-        cellSet(cur, r)
-      },
-      Nil -> (),
+          sys.proc.exit(1);
+          hasZero
+        } else {
+          continue(r, hasZero || d == 0)
+        },
+      Nil -> hasZero,
     }
   };
-  if (cellGet(hasZero)) 0
+  if (hasZero) 0
   else {
-    let cur2 = cellNew(sh);
-    let acc = cellNew(intToI64(1));
-    while (match cellGet(cur2) { Nil -> false, Cons(_, Nil) -> false, _ -> true }) {
-      match cellGet(cur2) {
+    let acc = for (cur2 = sh, acc = intToI64(1)) {
+      match cur2 {
+        Cons(_, Nil) -> acc,
         Cons(d, r) -> {
           let d64 = intToI64(d);
-          let curAcc = cellGet(acc);
-          if (curAcc > intToI64(2147483647) / d64) {
+          if (acc > intToI64(2147483647) / d64) {
             printLn("[tensor.ops] FATAL: " + opName + " leading row count exceeds 32-bit BLAS range");
-            sys.proc.exit(1)
+            sys.proc.exit(1);
+            acc
           } else {
-            cellSet(acc, curAcc * d64)
-          };
-          cellSet(cur2, r)
+            continue(r, acc * d64)
+          }
         },
-        Nil -> (),
+        Nil -> acc,
       }
     };
-    i64ToInt(cellGet(acc))
+    i64ToInt(acc)
   }
 }
 
@@ -1000,24 +957,15 @@ pub def transpose0213(t0: Tensor): Tensor = {
 }
 
 verified def axisOuterInner(sh: List Int, ax: Int): (Int, Int, Int) = {
-  let outer = cellNew(1);
-  let dim = cellNew(1);
-  let inner = cellNew(1);
-  let cur = cellNew(sh);
-  let i = cellNew(0);
-  while (match cellGet(cur) { Nil -> false, _ -> true }) {
-    match cellGet(cur) {
-      Cons(d, r) -> {
-        if (cellGet(i) < ax) cellSet(outer, cellGet(outer) * d)
-        else if (cellGet(i) == ax) cellSet(dim, d)
-        else cellSet(inner, cellGet(inner) * d);
-        cellSet(i, cellGet(i) + 1);
-        cellSet(cur, r)
-      },
-      Nil -> (),
+  for (cur = sh, i = 0, outer = 1, dim = 1, inner = 1) {
+    match cur {
+      Cons(d, r) ->
+        if (i < ax) continue(r, i + 1, outer * d, dim, inner)
+        else if (i == ax) continue(r, i + 1, outer, d, inner)
+        else continue(r, i + 1, outer, dim, inner * d),
+      Nil -> (outer, dim, inner),
     }
-  };
-  (cellGet(outer), cellGet(dim), cellGet(inner))
+  }
 }
 
 pub def sliceAxis(x0: Tensor, axis: Int, start: Int, sliceLen: Int): Tensor = {
@@ -1046,16 +994,17 @@ pub def chunkAxis(x: Tensor, axis: Int, nChunks: Int): List Tensor =
     let dim = dimAt(x.shape, ax);
     let step = (dim + nChunks - 1) / nChunks;
     let acc = cellNew(Nil);
-    let i = cellNew(0);
-    while (cellGet(i) < nChunks) {
-      let start = cellGet(i) * step;
-      let rem = dim - start;
-      if (rem > 0) {
-        let len = if (rem < step) rem else step;
-        let part = sliceAxis(x, ax, start, len);
-        cellSet(acc, Cons(part, cellGet(acc)))
-      } else ();
-      cellSet(i, cellGet(i) + 1)
+    for (i = 0) {
+      if (i < nChunks) {
+        let start = i * step;
+        let rem = dim - start;
+        if (rem > 0) {
+          let len = if (rem < step) rem else step;
+          let part = sliceAxis(x, ax, start, len);
+          cellSet(acc, Cons(part, cellGet(acc)))
+        } else ();
+        continue(i + 1)
+      } else ()
     };
     listRev(cellGet(acc))
   }
@@ -1066,35 +1015,26 @@ pub def catAxis(xs0: List Tensor, axis: Int): Tensor = match xs0 {
   Cons(first0, _) -> {
     let first = materializeSymbolic(first0);
     let ax = normalizeAxis(len(first.shape), axis);
-    let totalDim = cell 0;
-    let xsRev = cell Nil;
-    let cur = cell xs0;
-    while (match @cur { Nil -> false, _ -> true }) {
-      match @cur {
+    let (outDim, xsRev) = for (cur = xs0, totalDim = 0, xsRev = Nil) {
+      match cur {
         Cons(t0, r) -> {
           let t = materializeSymbolic(t0);
-          totalDim <- @totalDim + dimAt(t.shape, ax);
-          xsRev <- Cons(t, @xsRev);
-          cur <- r
+          continue(r, totalDim + dimAt(t.shape, ax), Cons(t, xsRev))
         },
-        Nil -> (),
+        Nil -> (totalDim, xsRev),
       }
     };
-    let xs = listRev(@xsRev);
-    let outDim = @totalDim;
+    let xs = listRev(xsRev);
     let outSh = setAt(first.shape, ax, outDim);
     let (outer, _, inner) = axisOuterInner(outSh, ax);
     let out = if (isMetal(first.device)) {
       let o = allocTensorOn(outSh, first.device);
-      let off = cell 0;
-      let curM = cell xs;
-      while (match @curM { Nil -> false, _ -> true }) {
-        match @curM {
+      for (curM = xs, off = 0) {
+        match curM {
           Cons(t, r) -> {
             let len = dimAt(t.shape, ax);
-            metalSliceInsert(t.gpuBuf, o.gpuBuf, outer, outDim, inner, @off, len);
-            off <- @off + len;
-            curM <- r
+            metalSliceInsert(t.gpuBuf, o.gpuBuf, outer, outDim, inner, off, len);
+            continue(r, off + len)
           },
           Nil -> (),
         }
@@ -1102,17 +1042,14 @@ pub def catAxis(xs0: List Tensor, axis: Int): Tensor = match xs0 {
       o
     } else if (isCuda(first.device)) {
       let o = zerosOn(outSh, first.device);
-      let off = cell 0;
-      let cur2 = cell xs;
-      while (match @cur2 { Nil -> false, _ -> true }) {
-        match @cur2 {
+      for (cur2 = xs, off = 0) {
+        match cur2 {
           Cons(t, r) -> {
             let len = dimAt(t.shape, ax);
             let tmp = allocTensorOn(outSh, first.device);
-            cudaSliceAxisBwd(devId(first.device), t.buf, tmp.buf, outer, outDim, inner, @off, len);
+            cudaSliceAxisBwd(devId(first.device), t.buf, tmp.buf, outer, outDim, inner, off, len);
             axpyInPlace(1.0, tmp, o);
-            off <- @off + len;
-            cur2 <- r
+            continue(r, off + len)
           },
           Nil -> (),
         }
@@ -1120,15 +1057,12 @@ pub def catAxis(xs0: List Tensor, axis: Int): Tensor = match xs0 {
       o
     } else {
       let o = allocTensorOn(outSh, first.device);
-      let off = cell 0;
-      let curC = cell xs;
-      while (match @curC { Nil -> false, _ -> true }) {
-        match @curC {
+      for (curC = xs, off = 0) {
+        match curC {
           Cons(t, r) -> {
             let len = dimAt(t.shape, ax);
-            cpuSliceInsert(t.buf, o.buf, outer, outDim, inner, @off, len);
-            off <- @off + len;
-            curC <- r
+            cpuSliceInsert(t.buf, o.buf, outer, outDim, inner, off, len);
+            continue(r, off + len)
           },
           Nil -> (),
         }
@@ -1136,26 +1070,19 @@ pub def catAxis(xs0: List Tensor, axis: Int): Tensor = match xs0 {
       o
     };
     let tpOpt = findActiveTape(xs);
-    let specsRev = cell Nil;
-    let off2 = cell 0;
-    let cur3 = cell xs;
-    while (match @cur3 { Nil -> false, _ -> true }) {
-      match @cur3 {
+    let specsRev = for (cur3 = xs, off2 = 0, specsRev = Nil) {
+      match cur3 {
         Cons(t, r) -> {
           let len = dimAt(t.shape, ax);
-          specsRev <- Cons((@off2, len, t.shape, tapeNeedsGrad(tpOpt, t)), @specsRev);
-          off2 <- @off2 + len;
-          cur3 <- r
+          continue(r, off2 + len, Cons((off2, len, t.shape, tapeNeedsGrad(tpOpt, t)), specsRev))
         },
-        Nil -> (),
+        Nil -> specsRev,
       }
     };
-    let specs = listRev(@specsRev);
+    let specs = listRev(specsRev);
     customVjp(xs, out, (g: Tensor) -> {
-      let resRev = cell Nil;
-      let cs = cell specs;
-      while (match @cs { Nil -> false, _ -> true }) {
-        match @cs {
+      let resRev = for (cs = specs, resRev = Nil) {
+        match cs {
           Cons((st, ln, tSh, needT), rs) -> {
             let gt = if (needT) {
               let tBuf = allocTensorOn(tSh, g.device);
@@ -1164,13 +1091,12 @@ pub def catAxis(xs0: List Tensor, axis: Int): Tensor = match xs0 {
               else cpuSliceAxisFwd(g.buf, tBuf.buf, outer, outDim, inner, st, ln);
               tBuf
             } else g;
-            resRev <- Cons(gt, @resRev);
-            cs <- rs
+            continue(rs, Cons(gt, resRev))
           },
-          Nil -> (),
+          Nil -> resRev,
         }
       };
-      listRev(@resRev)
+      listRev(resRev)
     })
   },
 }
@@ -1462,20 +1388,21 @@ pub def fusedLinearCrossEntropyChunked(h0: Tensor, w0: Tensor, targets: IntTenso
   let hChunkBuf = allocTensorOn([csz, dim], dev);
   let tChunkBuf = allocTensorOn([csz], dev);
 
-  let off = cellNew(0);
-  while (cellGet(off) < rows) {
-    let start = cellGet(off);
-    let cur = if (start + csz <= rows) csz else rows - start;
-    copyAtDevice(dev, hChunkBuf.buf, 0, h.buf, start * dim, cur * dim);
-    copyAtDevice(dev, tChunkBuf.buf, 0, targets.buf, start, cur);
-    dispatchSgemm(false, true, cur, vocab, dim, hChunkBuf, w, logitsBuf);
-    let lseC = allocTensorOn([cur], dev);
-    let (lossC, validC) = if (isCuda(dev)) cudaCrossEntropyFwd(devId(dev), logitsBuf.buf, tChunkBuf.buf, lseC.buf, cur, vocab, ignoreIndex)
-      else { syncDevice(dev); cpuCrossEntropyFwd(logitsBuf.buf, tChunkBuf.buf, lseC.buf, cur, vocab, ignoreIndex) };
-    cellSet(totalLoss, cellGet(totalLoss) + lossC * intToFloat(validC));
-    cellSet(totalValid, cellGet(totalValid) + validC);
-    vecPush(lseChunks, lseC);
-    cellSet(off, start + cur)
+  for (off = 0) {
+    if (off < rows) {
+      let start = off;
+      let cur = if (start + csz <= rows) csz else rows - start;
+      copyAtDevice(dev, hChunkBuf.buf, 0, h.buf, start * dim, cur * dim);
+      copyAtDevice(dev, tChunkBuf.buf, 0, targets.buf, start, cur);
+      dispatchSgemm(false, true, cur, vocab, dim, hChunkBuf, w, logitsBuf);
+      let lseC = allocTensorOn([cur], dev);
+      let (lossC, validC) = if (isCuda(dev)) cudaCrossEntropyFwd(devId(dev), logitsBuf.buf, tChunkBuf.buf, lseC.buf, cur, vocab, ignoreIndex)
+        else { syncDevice(dev); cpuCrossEntropyFwd(logitsBuf.buf, tChunkBuf.buf, lseC.buf, cur, vocab, ignoreIndex) };
+      cellSet(totalLoss, cellGet(totalLoss) + lossC * intToFloat(validC));
+      cellSet(totalValid, cellGet(totalValid) + validC);
+      vecPush(lseChunks, lseC);
+      continue(start + cur)
+    } else ()
   };
 
   let validAll = cellGet(totalValid);
@@ -1495,29 +1422,30 @@ pub def fusedLinearCrossEntropyChunked(h0: Tensor, w0: Tensor, targets: IntTenso
     let bT = allocTensorOn([csz], dev);
     let bGh = if (needH) allocTensorOn([csz, dim], dev) else g;
     let boff = cell 0;
-    let cidx = cell 0;
-    while (@boff < rows) {
-      let start = @boff;
-      let cur = if (start + csz <= rows) csz else rows - start;
-      copyAtDevice(dev, bH.buf, 0, hd.buf, start * dim, cur * dim);
-      copyAtDevice(dev, bT.buf, 0, targets.buf, start, cur);
-      dispatchSgemm(false, true, cur, vocab, dim, bH, wd, bLogits);
-      match vecGet(lseChunks, @cidx) {
-        Some(lseC) -> {
-          if (isCuda(dev)) cudaCrossEntropyBwd(devId(dev), bLogits.buf, lseC.buf, bT.buf, gLoss, bLogits.buf, cur, vocab, ignoreIndex, validAll)
-          else { syncDevice(dev); cpuCrossEntropyBwd(bLogits.buf, lseC.buf, bT.buf, gLoss, bLogits.buf, cur, vocab, ignoreIndex, validAll) }
-        },
-        None -> (),
-      };
-      if (needH) {
-        dispatchSgemm(false, false, cur, dim, vocab, bLogits, wd, bGh);
-        copyAtDevice(dev, gh.buf, start * dim, bGh.buf, 0, cur * dim)
-      } else ();
-      if (needW) {
-        dispatchSgemmBeta(true, false, vocab, dim, cur, 1.0, bLogits, bH, gw)
-      } else ();
-      boff <- start + cur;
-      cidx <- @cidx + 1
+    for (cidx = 0) {
+      if (@boff < rows) {
+        let start = @boff;
+        let cur = if (start + csz <= rows) csz else rows - start;
+        copyAtDevice(dev, bH.buf, 0, hd.buf, start * dim, cur * dim);
+        copyAtDevice(dev, bT.buf, 0, targets.buf, start, cur);
+        dispatchSgemm(false, true, cur, vocab, dim, bH, wd, bLogits);
+        match vecGet(lseChunks, cidx) {
+          Some(lseC) -> {
+            if (isCuda(dev)) cudaCrossEntropyBwd(devId(dev), bLogits.buf, lseC.buf, bT.buf, gLoss, bLogits.buf, cur, vocab, ignoreIndex, validAll)
+            else { syncDevice(dev); cpuCrossEntropyBwd(bLogits.buf, lseC.buf, bT.buf, gLoss, bLogits.buf, cur, vocab, ignoreIndex, validAll) }
+          },
+          None -> (),
+        };
+        if (needH) {
+          dispatchSgemm(false, false, cur, dim, vocab, bLogits, wd, bGh);
+          copyAtDevice(dev, gh.buf, start * dim, bGh.buf, 0, cur * dim)
+        } else ();
+        if (needW) {
+          dispatchSgemmBeta(true, false, vocab, dim, cur, 1.0, bLogits, bH, gw)
+        } else ();
+        boff <- start + cur;
+        continue(cidx + 1)
+      } else ()
     };
     [gh, gw]
   })
