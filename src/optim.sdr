@@ -22,37 +22,39 @@ pub def (Params m) => clipGradNorm(grads: m, maxNorm: Float): m = {
   let n = vecLen(gVec);
   let allSameCuda = cellNew(n > 0);
   let cuDev = cellNew(-1);
-  let chk = cellNew(0);
-  while (cellGet(chk) < n && cellGet(allSameCuda)) {
-    match vecGet(gVec, cellGet(chk)) {
-      Some(g) -> if (isCuda(g.device)) {
-        let d = devId(g.device);
-        if (cellGet(cuDev) < 0) cellSet(cuDev, d)
-        else if (cellGet(cuDev) != d) cellSet(allSameCuda, false)
-        else ()
-      } else cellSet(allSameCuda, false),
-      None -> cellSet(allSameCuda, false),
-    };
-    cellSet(chk, cellGet(chk) + 1)
+  for (chk = 0) {
+    if (chk < n && cellGet(allSameCuda)) {
+      match vecGet(gVec, chk) {
+        Some(g) -> if (isCuda(g.device)) {
+          let d = devId(g.device);
+          if (cellGet(cuDev) < 0) cellSet(cuDev, d)
+          else if (cellGet(cuDev) != d) cellSet(allSameCuda, false)
+          else ()
+        } else cellSet(allSameCuda, false),
+        None -> cellSet(allSameCuda, false),
+      };
+      continue(chk + 1)
+    } else ()
   };
   if (cellGet(allSameCuda)) {
     let outVec = vecNew();
     let gBufs = vecNew();
     let gOutBufs = vecNew();
     let numels = vecNew();
-    let iAlloc = cellNew(0);
-    while (cellGet(iAlloc) < n) {
-      match vecGet(gVec, cellGet(iAlloc)) {
-        Some(g) -> {
-          let gOut = allocTensorOn(g.shape, g.device);
-          vecPush(outVec, gOut);
-          vecPush(gBufs, g.buf);
-          vecPush(gOutBufs, gOut.buf);
-          vecPush(numels, g.numel)
-        },
-        None -> (),
-      };
-      cellSet(iAlloc, cellGet(iAlloc) + 1)
+    for (iAlloc = 0) {
+      if (iAlloc < n) {
+        match vecGet(gVec, iAlloc) {
+          Some(g) -> {
+            let gOut = allocTensorOn(g.shape, g.device);
+            vecPush(outVec, gOut);
+            vecPush(gBufs, g.buf);
+            vecPush(gOutBufs, gOut.buf);
+            vecPush(numels, g.numel)
+          },
+          None -> (),
+        };
+        continue(iAlloc + 1)
+      } else ()
     };
     cudaGradClipBatchApply(cellGet(cuDev), gBufs, gOutBufs, numels, maxNorm);
     rebuildFromVec(grads, outVec)
@@ -155,18 +157,19 @@ pub def (Params m) => adamwStep(cfg: AdamWConfig, st: AdamWState m, model: m, gr
       // Check if all parameters live on the same CUDA device -> single multi-tensor launch!
       let allSameCuda = cellNew(n > 0);
       let cuDev = cellNew(-1);
-      let chk = cellNew(0);
-      while (cellGet(chk) < n && cellGet(allSameCuda)) {
-        match vecGet(pVec, cellGet(chk)) {
-          Some(p) -> if (isCuda(p.device)) {
-            let d = devId(p.device);
-            if (cellGet(cuDev) < 0) cellSet(cuDev, d)
-            else if (cellGet(cuDev) != d) cellSet(allSameCuda, false)
-            else ()
-          } else cellSet(allSameCuda, false),
-          None -> cellSet(allSameCuda, false),
-        };
-        cellSet(chk, cellGet(chk) + 1)
+      for (chk = 0) {
+        if (chk < n && cellGet(allSameCuda)) {
+          match vecGet(pVec, chk) {
+            Some(p) -> if (isCuda(p.device)) {
+              let d = devId(p.device);
+              if (cellGet(cuDev) < 0) cellSet(cuDev, d)
+              else if (cellGet(cuDev) != d) cellSet(allSameCuda, false)
+              else ()
+            } else cellSet(allSameCuda, false),
+            None -> cellSet(allSameCuda, false),
+          };
+          continue(chk + 1)
+        } else ()
       };
 
       if (cellGet(allSameCuda) && n > 1) {
@@ -178,57 +181,59 @@ pub def (Params m) => adamwStep(cfg: AdamWConfig, st: AdamWState m, model: m, gr
         let mOutBufs = vecNew();
         let vOutBufs = vecNew();
         let numels = vecNew();
-        let iAlloc = cellNew(0);
-        while (cellGet(iAlloc) < n) {
-          let idx = cellGet(iAlloc);
-          match (vecGet(pVec, idx), vecGet(gVec, idx), vecGet(mVec, idx), vecGet(vVec, idx)) {
-            (Some(p), Some(g), Some(m), Some(v)) -> {
-              let pOut = allocTensorOn(p.shape, p.device);
-              let mOut = allocTensorOn(m.shape, m.device);
-              let vOut = allocTensorOn(v.shape, v.device);
-              vecPush(pOutVec, pOut);
-              vecPush(mOutVec, mOut);
-              vecPush(vOutVec, vOut);
-              vecPush(pBufs, p.buf);
-              vecPush(gBufs, g.buf);
-              vecPush(mBufs, m.buf);
-              vecPush(vBufs, v.buf);
-              vecPush(pOutBufs, pOut.buf);
-              vecPush(mOutBufs, mOut.buf);
-              vecPush(vOutBufs, vOut.buf);
-              vecPush(numels, p.numel)
-            },
-            _ -> (),
-          };
-          cellSet(iAlloc, idx + 1)
+        for (iAlloc = 0) {
+          if (iAlloc < n) {
+            let idx = iAlloc;
+            match (vecGet(pVec, idx), vecGet(gVec, idx), vecGet(mVec, idx), vecGet(vVec, idx)) {
+              (Some(p), Some(g), Some(m), Some(v)) -> {
+                let pOut = allocTensorOn(p.shape, p.device);
+                let mOut = allocTensorOn(m.shape, m.device);
+                let vOut = allocTensorOn(v.shape, v.device);
+                vecPush(pOutVec, pOut);
+                vecPush(mOutVec, mOut);
+                vecPush(vOutVec, vOut);
+                vecPush(pBufs, p.buf);
+                vecPush(gBufs, g.buf);
+                vecPush(mBufs, m.buf);
+                vecPush(vBufs, v.buf);
+                vecPush(pOutBufs, pOut.buf);
+                vecPush(mOutBufs, mOut.buf);
+                vecPush(vOutBufs, vOut.buf);
+                vecPush(numels, p.numel)
+              },
+              _ -> (),
+            };
+            continue(idx + 1)
+          } else ()
         };
         cudaAdamwBatchApply(
           cellGet(cuDev), pBufs, gBufs, mBufs, vBufs, pOutBufs, mOutBufs, vOutBufs, numels,
           lr32, b132, b232, eps32, wd32, bc1, bc2
         )
       } else {
-        let i = cellNew(0);
-        while (cellGet(i) < n) {
-          let idx = cellGet(i);
-          match (vecGet(pVec, idx), vecGet(gVec, idx), vecGet(mVec, idx), vecGet(vVec, idx)) {
-            (Some(p), Some(g), Some(m), Some(v)) -> {
-              let pOut = allocTensorOn(p.shape, p.device);
-              let mOut = allocTensorOn(m.shape, m.device);
-              let vOut = allocTensorOn(v.shape, v.device);
-              if (isCuda(p.device)) {
-                cudaAdamwStep(devId(p.device), p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel, lr32, b132, b232, eps32, wd32, bc1, bc2)
-              } else if (isMetal(p.device)) {
-                metalAdamwStep(p.gpuBuf, g.gpuBuf, m.gpuBuf, v.gpuBuf, pOut.gpuBuf, mOut.gpuBuf, vOut.gpuBuf, p.numel, lr32, b132, b232, eps32, wd32, bc1, bc2)
-              } else {
-                cpuAdamwStep(p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel, lr32, b132, b232, eps32, wd32, bc1, bc2)
-              };
-              vecPush(pOutVec, pOut);
-              vecPush(mOutVec, mOut);
-              vecPush(vOutVec, vOut)
-            },
-            _ -> (),
-          };
-          cellSet(i, idx + 1)
+        for (i = 0) {
+          if (i < n) {
+            let idx = i;
+            match (vecGet(pVec, idx), vecGet(gVec, idx), vecGet(mVec, idx), vecGet(vVec, idx)) {
+              (Some(p), Some(g), Some(m), Some(v)) -> {
+                let pOut = allocTensorOn(p.shape, p.device);
+                let mOut = allocTensorOn(m.shape, m.device);
+                let vOut = allocTensorOn(v.shape, v.device);
+                if (isCuda(p.device)) {
+                  cudaAdamwStep(devId(p.device), p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel, lr32, b132, b232, eps32, wd32, bc1, bc2)
+                } else if (isMetal(p.device)) {
+                  metalAdamwStep(p.gpuBuf, g.gpuBuf, m.gpuBuf, v.gpuBuf, pOut.gpuBuf, mOut.gpuBuf, vOut.gpuBuf, p.numel, lr32, b132, b232, eps32, wd32, bc1, bc2)
+                } else {
+                  cpuAdamwStep(p.buf, g.buf, m.buf, v.buf, pOut.buf, mOut.buf, vOut.buf, p.numel, lr32, b132, b232, eps32, wd32, bc1, bc2)
+                };
+                vecPush(pOutVec, pOut);
+                vecPush(mOutVec, mOut);
+                vecPush(vOutVec, vOut)
+              },
+              _ -> (),
+            };
+            continue(idx + 1)
+          } else ()
         }
       };
 
@@ -281,14 +286,15 @@ pub def newtonSchulz5(g: Tensor, steps: Int): Tensor = {
   let a = 3.4445;
   let b = -4.7750;
   let c = 2.0315;
-  let i = cellNew(0);
-  while (cellGet(i) < steps) {
-    let cur = cellGet(x);
-    let aMat = matmul(cur, transpose2d(cur));
-    let a2 = matmul(aMat, aMat);
-    let bMat = add(scale(aMat, b), scale(a2, c));
-    cellSet(x, add(scale(cur, a), matmul(bMat, cur)));
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < steps) {
+      let cur = cellGet(x);
+      let aMat = matmul(cur, transpose2d(cur));
+      let a2 = matmul(aMat, aMat);
+      let bMat = add(scale(aMat, b), scale(a2, c));
+      cellSet(x, add(scale(cur, a), matmul(bMat, cur)));
+      continue(i + 1)
+    } else ()
   };
   let res = cellGet(x);
   if (tall) transpose2d(res) else res

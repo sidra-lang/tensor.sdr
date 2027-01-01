@@ -608,14 +608,15 @@ def endComputeEncoder(ctx: MetalCtx): Void = match @ctx.activeEnc {
 }
 
 def appendPtrVec(dst: Vec Ptr, src: Vec Ptr): Void = {
-  let i = cell 0;
   let n = vecLen(src);
-  while (@i < n) {
-    match vecGet(src, @i) {
-      Some(obj) -> vecPush(dst, obj),
-      None -> (),
-    };
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      match vecGet(src, i) {
+        Some(obj) -> vecPush(dst, obj),
+        None -> (),
+      };
+      continue(i + 1)
+    } else ()
   };
   vecClear(src)
 }
@@ -651,37 +652,40 @@ def metalSyncCtx(ctx: MetalCtx): Void = {
       msg0_v_block(cb, c_sel("waitUntilCompleted"));
       msg0_v(cb, selRel);
       cellSet(ctx.lastCommitted, None);
-      let i = cell 0;
       let n = vecLen(ctx.committedTempRelease);
-      while (@i < n) {
-        match vecGet(ctx.committedTempRelease, @i) {
-          Some(obj) -> msg0_v(obj, selRel),
-          None -> (),
-        };
-        i <- @i + 1
+      for (i = 0) {
+        if (i < n) {
+          match vecGet(ctx.committedTempRelease, i) {
+            Some(obj) -> msg0_v(obj, selRel),
+            None -> (),
+          };
+          continue(i + 1)
+        } else ()
       };
       vecClear(ctx.committedTempRelease);
-      let j = cell 0;
       let nb = vecLen(ctx.committedBufRelease);
-      while (@j < nb) {
-        match vecGet(ctx.committedBufRelease, @j) {
-          Some(buf) -> {
-            msg0_v(buf, selRel);
-            c_mtl_pool_unpin(buf)
-          },
-          None -> (),
-        };
-        j <- @j + 1
+      for (j = 0) {
+        if (j < nb) {
+          match vecGet(ctx.committedBufRelease, j) {
+            Some(buf) -> {
+              msg0_v(buf, selRel);
+              c_mtl_pool_unpin(buf)
+            },
+            None -> (),
+          };
+          continue(j + 1)
+        } else ()
       };
       vecClear(ctx.committedBufRelease);
-      let k = cell 0;
       let ns = vecLen(ctx.committedScratchRelease);
-      while (@k < ns) {
-        match vecGet(ctx.committedScratchRelease, @k) {
-          Some(sbuf) -> c_mtl_pool_unpin(sbuf),
-          None -> (),
-        };
-        k <- @k + 1
+      for (k = 0) {
+        if (k < ns) {
+          match vecGet(ctx.committedScratchRelease, k) {
+            Some(sbuf) -> c_mtl_pool_unpin(sbuf),
+            None -> (),
+          };
+          continue(k + 1)
+        } else ()
       };
       vecClear(ctx.committedScratchRelease);
       c_pool_pop(pool)
@@ -720,14 +724,15 @@ pub def metalRawQueue(): Option Ptr = {
 }
 
 def releasePtrVec(v: Vec Ptr): Void = {
-  let i = cellNew(0);
   let n = vecLen(v);
-  while (cellGet(i) < n) {
-    match vecGet(v, cellGet(i)) {
-      Some(obj) -> msg0_v(obj, c_sel("release")),
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n) {
+      match vecGet(v, i) {
+        Some(obj) -> msg0_v(obj, c_sel("release")),
+        None -> (),
+      };
+      continue(i + 1)
+    } else ()
   };
   vecClear(v)
 }
@@ -1347,20 +1352,22 @@ def encodeJitDispatchCtx(
   msg1_v_p(enc, c_sel("setComputePipelineState:"), psoPtr);
   let selBuf = c_sel("setBuffer:offset:atIndex:");
   let selBytes = c_sel("setBytes:length:atIndex:");
-  let i = cellNew(0);
-  while (cellGet(i) < nIn) {
-    let idx = cellGet(i);
-    msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, immArrayGet(inAddrs, idx)), intToI64(0), intToI64(idx));
-    cellSet(i, idx + 1)
+  for (i = 0) {
+    if (i < nIn) {
+      let idx = i;
+      msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, immArrayGet(inAddrs, idx)), intToI64(0), intToI64(idx));
+      continue(idx + 1)
+    } else ()
   };
   msg3_v_pi64i64(enc, selBuf, adoptRetainedBuf(ctx, outAddr), intToI64(0), intToI64(nIn));
   let scBytes = if (nSc > 0) nSc * 4 else 4;
   sys.ffi.withStack(scBytes, (sp) -> {
-    let k = cellNew(0);
-    while (cellGet(k) < nSc) {
-      let idx = cellGet(k);
-      sys.ffi.writeF32Le(sp, idx * 4, immArrayGet(scArr, idx));
-      cellSet(k, idx + 1)
+    for (k = 0) {
+      if (k < nSc) {
+        let idx = k;
+        sys.ffi.writeF32Le(sp, idx * 4, immArrayGet(scArr, idx));
+        continue(idx + 1)
+      } else ()
     };
     msg3_v_spi64i64(enc, selBytes, sp, intToI64(scBytes), intToI64(nIn + 1))
   });
@@ -1373,10 +1380,11 @@ def encodeJitDispatchCtx(
 }
 
 def releaseJitBuffers(inAddrs: ImmArray Int64, nIn: Int, outAddr: Int64): Void = {
-  let ri = cellNew(0);
-  while (cellGet(ri) < nIn) {
-    releaseAddrIfNonNull(immArrayGet(inAddrs, cellGet(ri)));
-    cellSet(ri, cellGet(ri) + 1)
+  for (ri = 0) {
+    if (ri < nIn) {
+      releaseAddrIfNonNull(immArrayGet(inAddrs, ri));
+      continue(ri + 1)
+    } else ()
   };
   releaseAddrIfNonNull(outAddr)
 }
@@ -1388,27 +1396,29 @@ def packJitArgs(
 ): (ImmArray Int64, Int, Int64, ImmArray Float32, Int) = {
   let nIn = vecLen(inGpus);
   let inArrMut = arrayNew(if (nIn > 0) nIn else 1, intToI64(0));
-  let i0 = cellNew(0);
-  while (cellGet(i0) < nIn) {
-    let idx = cellGet(i0);
-    match vecGet(inGpus, idx) {
-      Some(gOpt) -> arraySet(inArrMut, idx, retainGpuBufAddr(gOpt)),
-      None -> (),
-    };
-    cellSet(i0, idx + 1)
+  for (i0 = 0) {
+    if (i0 < nIn) {
+      let idx = i0;
+      match vecGet(inGpus, idx) {
+        Some(gOpt) -> arraySet(inArrMut, idx, retainGpuBufAddr(gOpt)),
+        None -> (),
+      };
+      continue(idx + 1)
+    } else ()
   };
   let inAddrs = arrayFreeze(inArrMut);
   let outAddr = retainGpuBufAddr(outGpu);
   let nSc = vecLen(scalars);
   let scMut = arrayNew(if (nSc > 0) nSc else 1, floatToF32(0.0));
-  let s0 = cellNew(0);
-  while (cellGet(s0) < nSc) {
-    let idx = cellGet(s0);
-    match vecGet(scalars, idx) {
-      Some(v) -> arraySet(scMut, idx, v),
-      None -> (),
-    };
-    cellSet(s0, idx + 1)
+  for (s0 = 0) {
+    if (s0 < nSc) {
+      let idx = s0;
+      match vecGet(scalars, idx) {
+        Some(v) -> arraySet(scMut, idx, v),
+        None -> (),
+      };
+      continue(idx + 1)
+    } else ()
   };
   (inAddrs, nIn, outAddr, arrayFreeze(scMut), nSc)
 }
@@ -2200,19 +2210,16 @@ pub def metalBcastNd(
           writeI32Le(sp, 0, op);
           writeI32Le(sp, 4, ndim);
           writeI32Le(sp, 8, total);
-          let i = cell 0;
-          let csh = cell sh;
-          let csa = cell sa;
-          let csb = cell sb;
-          while (@i < 16) {
-            let idx = @i;
-            let dv = match @csh { Cons(v, r) -> { csh <- r; v }, Nil -> 1 };
-            let av = match @csa { Cons(v, r) -> { csa <- r; v }, Nil -> 0 };
-            let bv = match @csb { Cons(v, r) -> { csb <- r; v }, Nil -> 0 };
-            writeI32Le(sp, 12 + idx * 4, dv);
-            writeI32Le(sp, 76 + idx * 4, av);
-            writeI32Le(sp, 140 + idx * 4, bv);
-            i <- idx + 1
+          for (idx = 0, csh = sh, csa = sa, csb = sb) {
+            if (idx < 16) {
+              let (dv, rsh) = match csh { Cons(v, r) -> (v, r), Nil -> (1, Nil) };
+              let (av, rsa) = match csa { Cons(v, r) -> (v, r), Nil -> (0, Nil) };
+              let (bv, rsb) = match csb { Cons(v, r) -> (v, r), Nil -> (0, Nil) };
+              writeI32Le(sp, 12 + idx * 4, dv);
+              writeI32Le(sp, 76 + idx * 4, av);
+              writeI32Le(sp, 140 + idx * 4, bv);
+              continue(idx + 1, rsh, rsa, rsb)
+            } else ()
           };
           msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 204, 3)
         });
@@ -2432,22 +2439,18 @@ pub def metalBcastReduceNd(
           writeI32Le(sp, 4, redTotal);
           writeI32Le(sp, 8, nPres);
           writeI32Le(sp, 12, nRed);
-          let i = cell 0;
-          let cpd = cell presDims;
-          let cps = cell presSrcStrides;
-          let crd = cell redDims;
-          let crs = cell redSrcStrides;
-          while (@i < 16) {
-            let idx = @i;
-            let pd = match @cpd { Cons(v, r) -> { cpd <- r; v }, Nil -> 1 };
-            let ps = match @cps { Cons(v, r) -> { cps <- r; v }, Nil -> 0 };
-            let rd = match @crd { Cons(v, r) -> { crd <- r; v }, Nil -> 1 };
-            let rs = match @crs { Cons(v, r) -> { crs <- r; v }, Nil -> 0 };
-            writeI32Le(sp, 16 + idx * 4, pd);
-            writeI32Le(sp, 80 + idx * 4, ps);
-            writeI32Le(sp, 144 + idx * 4, rd);
-            writeI32Le(sp, 208 + idx * 4, rs);
-            i <- idx + 1
+          for (idx = 0, cpd = presDims, cps = presSrcStrides, crd = redDims, crs = redSrcStrides) {
+            if (idx < 16) {
+              let (pd, rpd) = match cpd { Cons(v, r) -> (v, r), Nil -> (1, Nil) };
+              let (ps, rps) = match cps { Cons(v, r) -> (v, r), Nil -> (0, Nil) };
+              let (rd, rrd) = match crd { Cons(v, r) -> (v, r), Nil -> (1, Nil) };
+              let (rs, rrs) = match crs { Cons(v, r) -> (v, r), Nil -> (0, Nil) };
+              writeI32Le(sp, 16 + idx * 4, pd);
+              writeI32Le(sp, 80 + idx * 4, ps);
+              writeI32Le(sp, 144 + idx * 4, rd);
+              writeI32Le(sp, 208 + idx * 4, rs);
+              continue(idx + 1, rpd, rps, rrd, rrs)
+            } else ()
           };
           msg3_v_spi64i64(enc, c_sel("setBytes:length:atIndex:"), sp, 272, 2)
         });

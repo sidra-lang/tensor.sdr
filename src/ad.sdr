@@ -81,28 +81,17 @@ instance (Params a, Params b) => Params (Sum a b) {
 instance (Params a) => Params (List a) {
   def mapParams(f, xs) = map(xs, (x) -> mapParams(f, x))
   def zipParams(f, xs, ys) = {
-    let cx = cellNew(xs);
-    let cy = cellNew(ys);
-    let acc = cellNew(Nil);
-    while (match (cellGet(cx), cellGet(cy)) { (Cons(_, _), Cons(_, _)) -> true, _ -> false }) {
-      match (cellGet(cx), cellGet(cy)) {
-        (Cons(a, ra), Cons(b, rb)) -> {
-          cellSet(acc, Cons(zipParams(f, a, b), cellGet(acc)));
-          cellSet(cx, ra);
-          cellSet(cy, rb)
-        },
-        _ -> (),
+    let acc = for (cx = xs, cy = ys, acc = Nil) {
+      match (cx, cy) {
+        (Cons(a, ra), Cons(b, rb)) -> continue(ra, rb, Cons(zipParams(f, a, b), acc)),
+        _ -> acc,
       }
     };
-    listRev(cellGet(acc))
+    listRev(acc)
   }
   def collectParams(xs, out) = {
-    let cur = cellNew(xs);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-      match cellGet(cur) {
-        Cons(h, r) -> { collectParams(h, out); cellSet(cur, r) },
-        Nil -> (),
-      }
+    for x in xs {
+      collectParams(x, out)
     }
   }
 }
@@ -192,13 +181,14 @@ pub def (Params m) => paramCount(model: m): Int = {
   let v = vecNew();
   collectParams(model, v);
   let total = cellNew(0);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(v)) {
-    match vecGet(v, cellGet(i)) {
-      Some(t) -> cellSet(total, cellGet(total) + t.numel),
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(v)) {
+      match vecGet(v, i) {
+        Some(t) -> cellSet(total, cellGet(total) + t.numel),
+        None -> (),
+      };
+      continue(i + 1)
+    } else ()
   };
   cellGet(total)
 }
@@ -207,13 +197,14 @@ pub def (Params m) => gradNorm(grads: m): Float = {
   let v = vecNew();
   collectParams(grads, v);
   let ss = cellNew(0.0);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(v)) {
-    match vecGet(v, cellGet(i)) {
-      Some(t) -> cellSet(ss, cellGet(ss) + sumSqFloat(t)),
-      None -> (),
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(v)) {
+      match vecGet(v, i) {
+        Some(t) -> cellSet(ss, cellGet(ss) + sumSqFloat(t)),
+        None -> (),
+      };
+      continue(i + 1)
+    } else ()
   };
   f32ToFloat(mathSqrtF32(floatToF32(cellGet(ss))))
 }

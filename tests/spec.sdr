@@ -278,15 +278,16 @@ def testTrainAdamW(): Result CausalLM String = {
   let stCell = cellNew(adamwInit(lm0));
   let firstLoss = cellNew(0.0);
   let lastLoss = cellNew(0.0);
-  let step = cellNew(0);
-  while (cellGet(step) < 25) {
-    let (loss, grads) = valueAndGrad(cellGet(lmCell), (m) -> crossEntropy(causalLMFwd(m, inp), tgt));
-    if (cellGet(step) == 0) cellSet(firstLoss, loss) else ();
-    cellSet(lastLoss, loss);
-    let (lmNext, stNext) = adamwStep(optCfg, cellGet(stCell), cellGet(lmCell), clipGradNorm(grads, 1.0));
-    cellSet(lmCell, lmNext);
-    cellSet(stCell, stNext);
-    cellSet(step, cellGet(step) + 1)
+  for (step = 0) {
+    if (step < 25) {
+      let (loss, grads) = valueAndGrad(cellGet(lmCell), (m) -> crossEntropy(causalLMFwd(m, inp), tgt));
+      if (step == 0) cellSet(firstLoss, loss) else ();
+      cellSet(lastLoss, loss);
+      let (lmNext, stNext) = adamwStep(optCfg, cellGet(stCell), cellGet(lmCell), clipGradNorm(grads, 1.0));
+      cellSet(lmCell, lmNext);
+      cellSet(stCell, stNext);
+      continue(step + 1)
+    } else ()
   };
   let _ = assertTrue("adamw_loss_dropped", cellGet(lastLoss) < cellGet(firstLoss) * 0.25)?;
   Ok(cellGet(lmCell))
@@ -301,15 +302,16 @@ def testTrainMuon(): Result Void String = {
   let stCell = cellNew(muonInit(lm0));
   let firstLoss = cellNew(0.0);
   let lastLoss = cellNew(0.0);
-  let step = cellNew(0);
-  while (cellGet(step) < 25) {
-    let (loss, grads) = valueAndGrad(cellGet(lmCell), (m) -> crossEntropy(causalLMFwd(m, inp), tgt));
-    if (cellGet(step) == 0) cellSet(firstLoss, loss) else ();
-    cellSet(lastLoss, loss);
-    let (lmNext, stNext) = muonStep(optCfg, cellGet(stCell), cellGet(lmCell), grads);
-    cellSet(lmCell, lmNext);
-    cellSet(stCell, stNext);
-    cellSet(step, cellGet(step) + 1)
+  for (step = 0) {
+    if (step < 25) {
+      let (loss, grads) = valueAndGrad(cellGet(lmCell), (m) -> crossEntropy(causalLMFwd(m, inp), tgt));
+      if (step == 0) cellSet(firstLoss, loss) else ();
+      cellSet(lastLoss, loss);
+      let (lmNext, stNext) = muonStep(optCfg, cellGet(stCell), cellGet(lmCell), grads);
+      cellSet(lmCell, lmNext);
+      cellSet(stCell, stNext);
+      continue(step + 1)
+    } else ()
   };
   let _ = assertTrue("muon_loss_dropped", cellGet(lastLoss) < cellGet(firstLoss) * 0.25)?;
   Ok(())
@@ -386,15 +388,16 @@ def testMetalGpu(): Result Void String =
     let stCell = cellNew(adamwInit(lm0));
     let firstLoss = cellNew(0.0);
     let lastLoss = cellNew(0.0);
-    let step = cellNew(0);
-    while (cellGet(step) < 15) {
-      let (loss, grads) = valueAndGrad(cellGet(lmCell), (m) -> crossEntropy(causalLMFwd(m, inp), tgt));
-      if (cellGet(step) == 0) cellSet(firstLoss, loss) else ();
-      cellSet(lastLoss, loss);
-      let (lmNext, stNext) = adamwStep(optCfg, cellGet(stCell), cellGet(lmCell), clipGradNorm(grads, 1.0));
-      cellSet(lmCell, lmNext);
-      cellSet(stCell, stNext);
-      cellSet(step, cellGet(step) + 1)
+    for (step = 0) {
+      if (step < 15) {
+        let (loss, grads) = valueAndGrad(cellGet(lmCell), (m) -> crossEntropy(causalLMFwd(m, inp), tgt));
+        if (step == 0) cellSet(firstLoss, loss) else ();
+        cellSet(lastLoss, loss);
+        let (lmNext, stNext) = adamwStep(optCfg, cellGet(stCell), cellGet(lmCell), clipGradNorm(grads, 1.0));
+        cellSet(lmCell, lmNext);
+        cellSet(stCell, stNext);
+        continue(step + 1)
+      } else ()
     };
     let _ = assertTrue("metal_lm_loss_dropped", cellGet(lastLoss) < cellGet(firstLoss) * 0.35)?;
     Ok(())
@@ -484,15 +487,16 @@ def testCudaGpu(): Result Void String =
     let stCell = cellNew(adamwInit(lm0));
     let firstLoss = cellNew(0.0);
     let lastLoss = cellNew(0.0);
-    let step = cellNew(0);
-    while (cellGet(step) < 20) {
-      let (loss, grads) = valueAndGrad(cellGet(lmCell), (m) -> crossEntropy(causalLMFwd(m, inp), tgt));
-      if (cellGet(step) == 0) cellSet(firstLoss, loss) else ();
-      cellSet(lastLoss, loss);
-      let (lmNext, stNext) = adamwStep(optCfg, cellGet(stCell), cellGet(lmCell), clipGradNorm(grads, 1.0));
-      cellSet(lmCell, lmNext);
-      cellSet(stCell, stNext);
-      cellSet(step, cellGet(step) + 1)
+    for (step = 0) {
+      if (step < 20) {
+        let (loss, grads) = valueAndGrad(cellGet(lmCell), (m) -> crossEntropy(causalLMFwd(m, inp), tgt));
+        if (step == 0) cellSet(firstLoss, loss) else ();
+        cellSet(lastLoss, loss);
+        let (lmNext, stNext) = adamwStep(optCfg, cellGet(stCell), cellGet(lmCell), clipGradNorm(grads, 1.0));
+        cellSet(lmCell, lmNext);
+        cellSet(stCell, stNext);
+        continue(step + 1)
+      } else ()
     };
     let _ = assertTrue("cuda_lm_loss_dropped", cellGet(lastLoss) < cellGet(firstLoss) * 0.35)?;
 
@@ -599,10 +603,11 @@ def testContractRegressions(): Result Void String = {
 
   // High-rank (4096) O(rank) broadcast padding & strides regression
   let bigSh = cellNew(Nil);
-  let ri = cellNew(0);
-  while (cellGet(ri) < 4096) {
-    cellSet(bigSh, Cons(1, cellGet(bigSh)));
-    cellSet(ri, cellGet(ri) + 1)
+  for (ri = 0) {
+    if (ri < 4096) {
+      cellSet(bigSh, Cons(1, cellGet(bigSh)));
+      continue(ri + 1)
+    } else ()
   };
   let bigBcastOk = match tryBroadcastShape([1], cellGet(bigSh)) {
     Some(outSh) -> len(outSh) == 4096 && len(broadcastStrides([1], outSh)) == 4096,
@@ -815,27 +820,24 @@ def testFastUnaryAccuracy(): Result Void String = {
   let yGelu = gelu(tx);
   let gc = 0.7978845608;
   let gk = 0.044715;
-  let i = cellNew(0);
-  let ok = cellNew(true);
-  while (cellGet(i) < n) {
-    let idx = cellGet(i);
-    let x = getAt(tx, idx);
-    let rExp = mathExp(x);
-    let eExp = absF(getAt(yExp, idx) - rExp) / (if (rExp > 1.0) rExp else 1.0);
-    let rTanh = mathTanh(x);
-    let eTanh = absF(getAt(yTanh, idx) - rTanh);
-    let rSig = 1.0 / (1.0 + mathExp(0.0 - x));
-    let eSig = absF(getAt(ySig, idx) - rSig);
-    let rSilu = x * rSig;
-    let eSilu = absF(getAt(ySilu, idx) - rSilu) / (if (absF(rSilu) > 1.0) absF(rSilu) else 1.0);
-    let rGelu = 0.5 * x * (1.0 + mathTanh(gc * (x + gk * x * x * x)));
-    let eGelu = absF(getAt(yGelu, idx) - rGelu) / (if (absF(rGelu) > 1.0) absF(rGelu) else 1.0);
-    if (eExp > 1.0e-5 || eTanh > 1.0e-5 || eSig > 1.0e-5 || eSilu > 1.0e-5 || eGelu > 1.0e-5) {
-      cellSet(ok, false)
-    } else ();
-    cellSet(i, idx + 1)
+  let ok = for (idx = 0, ok = true) {
+    if (idx < n) {
+      let x = getAt(tx, idx);
+      let rExp = mathExp(x);
+      let eExp = absF(getAt(yExp, idx) - rExp) / (if (rExp > 1.0) rExp else 1.0);
+      let rTanh = mathTanh(x);
+      let eTanh = absF(getAt(yTanh, idx) - rTanh);
+      let rSig = 1.0 / (1.0 + mathExp(0.0 - x));
+      let eSig = absF(getAt(ySig, idx) - rSig);
+      let rSilu = x * rSig;
+      let eSilu = absF(getAt(ySilu, idx) - rSilu) / (if (absF(rSilu) > 1.0) absF(rSilu) else 1.0);
+      let rGelu = 0.5 * x * (1.0 + mathTanh(gc * (x + gk * x * x * x)));
+      let eGelu = absF(getAt(yGelu, idx) - rGelu) / (if (absF(rGelu) > 1.0) absF(rGelu) else 1.0);
+      let good = eExp <= 1.0e-5 && eTanh <= 1.0e-5 && eSig <= 1.0e-5 && eSilu <= 1.0e-5 && eGelu <= 1.0e-5;
+      continue(idx + 1, ok && good)
+    } else ok
   };
-  let _ = assertTrue("fast_unary_accuracy_wide_range", cellGet(ok))?;
+  let _ = assertTrue("fast_unary_accuracy_wide_range", ok)?;
   // Finite-difference gradcheck for silu & gelu & tanh & sigmoid
   let xg = fromList([5], [-2.5, -0.7, 0.0, 0.8, 2.3]);
   let (_, gSilu) = valueAndGrad(xg, (t) -> sumAll(silu(t)));
@@ -844,23 +846,24 @@ def testFastUnaryAccuracy(): Result Void String = {
   let (_, gSig) = valueAndGrad(xg, (t) -> sumAll(sigmoid(t)));
   let eps = 1.0e-3;
   let gOk = cellNew(true);
-  let j = cellNew(0);
-  while (cellGet(j) < 5) {
-    let ji = cellGet(j);
-    let x0 = getAt(xg, ji);
-    let xp = fromList([1], [x0 + eps]);
-    let xm = fromList([1], [x0 - eps]);
-    let fdSilu = (item(silu(xp)) - item(silu(xm))) / (2.0 * eps);
-    let fdGelu = (item(gelu(xp)) - item(gelu(xm))) / (2.0 * eps);
-    let fdTanh = (item(tanh(xp)) - item(tanh(xm))) / (2.0 * eps);
-    let fdSig = (item(sigmoid(xp)) - item(sigmoid(xm))) / (2.0 * eps);
-    if (absF(getAt(gSilu, ji) - fdSilu) > 2.0e-3 ||
-      absF(getAt(gGelu, ji) - fdGelu) > 2.0e-3 ||
-      absF(getAt(gTanh, ji) - fdTanh) > 2.0e-3 ||
-      absF(getAt(gSig, ji) - fdSig) > 2.0e-3) {
-      cellSet(gOk, false)
-    } else ();
-    cellSet(j, ji + 1)
+  for (j = 0) {
+    if (j < 5) {
+      let ji = j;
+      let x0 = getAt(xg, ji);
+      let xp = fromList([1], [x0 + eps]);
+      let xm = fromList([1], [x0 - eps]);
+      let fdSilu = (item(silu(xp)) - item(silu(xm))) / (2.0 * eps);
+      let fdGelu = (item(gelu(xp)) - item(gelu(xm))) / (2.0 * eps);
+      let fdTanh = (item(tanh(xp)) - item(tanh(xm))) / (2.0 * eps);
+      let fdSig = (item(sigmoid(xp)) - item(sigmoid(xm))) / (2.0 * eps);
+      if (absF(getAt(gSilu, ji) - fdSilu) > 2.0e-3 ||
+        absF(getAt(gGelu, ji) - fdGelu) > 2.0e-3 ||
+        absF(getAt(gTanh, ji) - fdTanh) > 2.0e-3 ||
+        absF(getAt(gSig, ji) - fdSig) > 2.0e-3) {
+        cellSet(gOk, false)
+      } else ();
+      continue(ji + 1)
+    } else ()
   };
   let _ = assertTrue("fast_unary_gradcheck", cellGet(gOk))?;
   Ok(())
@@ -876,19 +879,20 @@ def runOneParallelTrainJob(seed: Int, xArr: ImmArray Float32, yArr: ImmArray Flo
   let cfg = defaultAdamW(0.05);
   let stCell = cellNew(adamwInit(cellGet(netCell)));
   let lastLoss = cellNew(0.0);
-  let step = cellNew(0);
-  while (cellGet(step) < 12) {
-    let cur = cellGet(netCell);
-    let (lv, grads) = valueAndGrad(cur, (m: OpsNet) -> {
-      let h1 = checkpoint(add(matmulNT(x, m.x), m.b), (u) -> silu(u));
-      let pred = matmulNT(h1, m.w);
-      mseLoss(pred, y)
-    });
-    let (nextM, nextSt) = adamwStep(cfg, cellGet(stCell), cur, clipGradNorm(grads, 1.0));
-    cellSet(netCell, nextM);
-    cellSet(stCell, nextSt);
-    cellSet(lastLoss, lv);
-    cellSet(step, cellGet(step) + 1)
+  for (step = 0) {
+    if (step < 12) {
+      let cur = cellGet(netCell);
+      let (lv, grads) = valueAndGrad(cur, (m: OpsNet) -> {
+        let h1 = checkpoint(add(matmulNT(x, m.x), m.b), (u) -> silu(u));
+        let pred = matmulNT(h1, m.w);
+        mseLoss(pred, y)
+      });
+      let (nextM, nextSt) = adamwStep(cfg, cellGet(stCell), cur, clipGradNorm(grads, 1.0));
+      cellSet(netCell, nextM);
+      cellSet(stCell, nextSt);
+      cellSet(lastLoss, lv);
+      continue(step + 1)
+    } else ()
   };
   let finalM = cellGet(netCell);
   let _ = jit1(finalM.x, (t) -> addScalar(scale(silu(t), 0.5), 0.1));
@@ -917,13 +921,14 @@ def testParallelAutodiff(): Result Void String = {
     let (al, aw) = actual;
     let n = immArrayLen(ew);
     let ok = cellNew(absF(el - al) < 1.0e-12 && n == immArrayLen(aw));
-    let i = cellNew(0);
-    while (cellGet(i) < n) {
-      let idx = cellGet(i);
-      if (absF(f32ToFloat(immArrayGet(ew, idx)) - f32ToFloat(immArrayGet(aw, idx))) > 1.0e-6) {
-        cellSet(ok, false)
-      } else ();
-      cellSet(i, idx + 1)
+    for (i = 0) {
+      if (i < n) {
+        let idx = i;
+        if (absF(f32ToFloat(immArrayGet(ew, idx)) - f32ToFloat(immArrayGet(aw, idx))) > 1.0e-6) {
+          cellSet(ok, false)
+        } else ();
+        continue(idx + 1)
+      } else ()
     };
     assertTrue(name, cellGet(ok))
   };
@@ -965,30 +970,33 @@ def testParallelAutodiff(): Result Void String = {
     let j0 = spawn(() -> {
       let x = toDevice(fromList([8], [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]), Metal(0));
       let ok = cellNew(true);
-      let k = cellNew(0);
-      while (cellGet(k) < 12) {
-        let y = jit1(x, (t) -> addScalar(scale(t, 2.0), 1.0));
-        if (absF(item(sumAll(y)) - 80.0) > 1.0e-2) cellSet(ok, false) else ();
-        cellSet(k, cellGet(k) + 1)
+      for (k = 0) {
+        if (k < 12) {
+          let y = jit1(x, (t) -> addScalar(scale(t, 2.0), 1.0));
+          if (absF(item(sumAll(y)) - 80.0) > 1.0e-2) cellSet(ok, false) else ();
+          continue(k + 1)
+        } else ()
       };
       cellGet(ok)
     });
     let j1 = spawn(() -> {
-      let k = cellNew(0);
-      while (cellGet(k) < 6) {
-        clearJitCaches();
-        cellSet(k, cellGet(k) + 1)
+      for (k = 0) {
+        if (k < 6) {
+          clearJitCaches();
+          continue(k + 1)
+        } else ()
       };
       true
     });
     let j2 = spawn(() -> {
       let x = toDevice(fromList([8], [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]), Metal(0));
       let ok = cellNew(true);
-      let k = cellNew(0);
-      while (cellGet(k) < 12) {
-        let y = jit1(x, (t) -> addScalar(scale(t, 3.0), -1.0));
-        if (absF(item(sumAll(y)) - 100.0) > 1.0e-2) cellSet(ok, false) else ();
-        cellSet(k, cellGet(k) + 1)
+      for (k = 0) {
+        if (k < 12) {
+          let y = jit1(x, (t) -> addScalar(scale(t, 3.0), -1.0));
+          if (absF(item(sumAll(y)) - 100.0) > 1.0e-2) cellSet(ok, false) else ();
+          continue(k + 1)
+        } else ()
       };
       cellGet(ok)
     });
@@ -1272,14 +1280,12 @@ def testRound2AstraRegressions(): Result Void String = {
 def maxAbsDiff(a: Tensor, b: Tensor): Float = {
   let aCpu = toDevice(a, Cpu);
   let bCpu = toDevice(b, Cpu);
-  let i = cell 0;
-  let mx = cell 0.0;
-  while (@i < aCpu.numel) {
-    let d = absF(getAt(aCpu, @i) - getAt(bCpu, @i));
-    if (d > @mx) mx <- d else ();
-    i <- @i + 1
-  };
-  @mx
+  for (i = 0, mx = 0.0) {
+    if (i < aCpu.numel) {
+      let d = absF(getAt(aCpu, i) - getAt(bCpu, i));
+      continue(i + 1, if (d > mx) d else mx)
+    } else mx
+  }
 }
 
 data DualModel {
@@ -1685,19 +1691,18 @@ def testMetalKernelParity(): Result Void String =
 // 14. Thread-local bucketed temporary buffer pool: reuse, zero-init, bounds & concurrency
 def runPoolWorker(seed: Int): Float = {
   clearBufPool();
-  let acc = cell 0.0;
-  let i = cell 0;
   let x = randnOn([64, 64], seed, 0.2, Cpu);
   let w = randnOn([64, 64], seed + 100, 0.2, Cpu);
-  while (@i < 20) {
-    let (loss, g) = valueAndGrad(w, (pw) -> sumAll(mul(matmulNT(x, pw), addScalar(zeros([64, 64]), 1.0))));
-    acc <- @acc + loss + item(sumAll(g)) * 0.01;
-    if (@i % 5 == 4) trim() else ();
-    i <- @i + 1
+  let acc = for (i = 0, acc = 0.0) {
+    if (i < 20) {
+      let (loss, g) = valueAndGrad(w, (pw) -> sumAll(mul(matmulNT(x, pw), addScalar(zeros([64, 64]), 1.0))));
+      if (i % 5 == 4) trim() else ();
+      continue(i + 1, acc + loss + item(sumAll(g)) * 0.01)
+    } else acc
   };
   trim();
   clearBufPool();
-  @acc
+  acc
 }
 
 def scrubStack(depth: Int): Int =
@@ -1705,11 +1710,12 @@ def scrubStack(depth: Int): Int =
 
 def allocBatchAndDrop(nBlocks: Int, elems: Int): Int = {
   let keep = cell Nil;
-  let i = cell 0;
-  while (@i < nBlocks) {
-    let t = addScalar(ones([elems]), intToFloat(@i));
-    keep <- Cons(t, @keep);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < nBlocks) {
+      let t = addScalar(ones([elems]), intToFloat(i));
+      keep <- Cons(t, @keep);
+      continue(i + 1)
+    } else ()
   };
   len(@keep)
 }
@@ -1938,11 +1944,12 @@ def testBufPoolThreadSafetyAndBounds(): Result Void String = {
 def allocMetalBatchAndDrop(nBlocks: Int, elems: Int): Int = {
   let dev = Metal(0);
   let keep = cell Nil;
-  let i = cell 0;
-  while (@i < nBlocks) {
-    let t = addScalar(onesOn([elems], dev), intToFloat(@i) + 11.0);
-    keep <- Cons(t, @keep);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < nBlocks) {
+      let t = addScalar(onesOn([elems], dev), intToFloat(i) + 11.0);
+      keep <- Cons(t, @keep);
+      continue(i + 1)
+    } else ()
   };
   syncDevice(dev);
   len(@keep)
@@ -2022,20 +2029,14 @@ def testMetalPoolAndTiledKernels(): Result Void String =
 
     // (c) Dynamic pickRowTgSize buckets (dim = 17, 32, 64, 128, 300) for softmax/lse/l2NormLast
     let dims = [17, 32, 64, 128, 300];
-    let curD = cell dims;
-    while (match @curD { Nil -> false, _ -> true }) {
-      match @curD {
-        Cons(d, r) -> {
-          let xd = randnOn([7, d], 4110 + d, 0.35, Cpu);
-          let wd = randnOn([7, d], 4210 + d, 0.35, Cpu);
-          let (_, gSmC) = valueAndGrad(xd, (px) -> add(sumAll(mul(softmax(px), wd)), add(sumAll(logSumExpLast(px)), sumAll(mul(l2NormLast(px, 1.0e-6), wd)))));
-          let wdG = toDevice(wd, dev);
-          let (_, gSmG) = valueAndGrad(toDevice(xd, dev), (px) -> add(sumAll(mul(softmax(px), wdG)), add(sumAll(logSumExpLast(px)), sumAll(mul(l2NormLast(px, 1.0e-6), wdG)))));
-          let _ = assertTrue("metal_simd_tg_bucket_parity", maxAbsDiff(gSmG, gSmC) < 1.0e-4)?;
-          curD <- r
-        },
-        Nil -> (),
-      }
+    for d in dims {
+      let xd = randnOn([7, d], 4110 + d, 0.35, Cpu);
+      let wd = randnOn([7, d], 4210 + d, 0.35, Cpu);
+      let (_, gSmC) = valueAndGrad(xd, (px) -> add(sumAll(mul(softmax(px), wd)), add(sumAll(logSumExpLast(px)), sumAll(mul(l2NormLast(px, 1.0e-6), wd)))));
+      let wdG = toDevice(wd, dev);
+      let (_, gSmG) = valueAndGrad(toDevice(xd, dev), (px) -> add(sumAll(mul(softmax(px), wdG)), add(sumAll(logSumExpLast(px)), sumAll(mul(l2NormLast(px, 1.0e-6), wdG)))));
+      let _ = assertTrue("metal_simd_tg_bucket_parity", maxAbsDiff(gSmG, gSmC) < 1.0e-4)?;
+      ()
     };
 
     // (d) Dirty Metal pool zero-init (`zerosOn` small & >=4096) + zero-row norm bwd + pool reuse & clear
