@@ -8,8 +8,8 @@ use std.control.map
 use std.vec.{Vec, vecNew, vecLen, vecPush, vecGet}
 use sys.proc
 use tensor.tensor.{
-    Tensor, beginTape, endTape, stampLeaf, runBackward,
-    zerosLike, item, takeAdError
+  Tensor, beginTape, endTape, stampLeaf, runBackward,
+  zerosLike, item, takeAdError
 }
 use std.generic.{Unit, Prod, Sum, InL, InR, Field, Ctor}
 use tensor.ops.sumSqFloat
@@ -19,129 +19,129 @@ use tensor.ops.sumSqFloat
 // ============================================================================
 
 pub concept Params a {
-    def mapParams(f: Tensor -> Tensor, x: a): a,
-    def zipParams(f: (Tensor, Tensor) -> Tensor, x: a, y: a): a,
-    def collectParams(x: a, out: Vec Tensor): Void
+  def mapParams(f: Tensor -> Tensor, x: a): a,
+  def zipParams(f: (Tensor, Tensor) -> Tensor, x: a, y: a): a,
+  def collectParams(x: a, out: Vec Tensor): Void
 }
 
 instance Params Tensor {
-    def mapParams(f, t) = f(t)
-    def zipParams(f, a, b) = f(a, b)
-    def collectParams(t, out) = vecPush(out, t)
+  def mapParams(f, t) = f(t)
+  def zipParams(f, a, b) = f(a, b)
+  def collectParams(t, out) = vecPush(out, t)
 }
 
 instance Params Unit {
-    def mapParams(_, u) = u
-    def zipParams(_, u, _) = u
-    def collectParams(_, _) = ()
+  def mapParams(_, u) = u
+  def zipParams(_, u, _) = u
+  def collectParams(_, _) = ()
 }
 
 instance (Params a) => Params (Field l a) {
-    def mapParams(f, x) = match x { Field(v) -> Field(mapParams(f, v)) }
-    def zipParams(f, x, y) = match (x, y) {
-        (Field(a), Field(b)) -> Field(zipParams(f, a, b)),
-    }
-    def collectParams(x, out) = match x { Field(v) -> collectParams(v, out) }
+  def mapParams(f, x) = match x { Field(v) -> Field(mapParams(f, v)) }
+  def zipParams(f, x, y) = match (x, y) {
+    (Field(a), Field(b)) -> Field(zipParams(f, a, b)),
+  }
+  def collectParams(x, out) = match x { Field(v) -> collectParams(v, out) }
 }
 
 instance (Params a) => Params (Ctor l a) {
-    def mapParams(f, x) = match x { Ctor(v) -> Ctor(mapParams(f, v)) }
-    def zipParams(f, x, y) = match (x, y) {
-        (Ctor(a), Ctor(b)) -> Ctor(zipParams(f, a, b)),
-    }
-    def collectParams(x, out) = match x { Ctor(v) -> collectParams(v, out) }
+  def mapParams(f, x) = match x { Ctor(v) -> Ctor(mapParams(f, v)) }
+  def zipParams(f, x, y) = match (x, y) {
+    (Ctor(a), Ctor(b)) -> Ctor(zipParams(f, a, b)),
+  }
+  def collectParams(x, out) = match x { Ctor(v) -> collectParams(v, out) }
 }
 
 instance (Params a, Params b) => Params (Prod a b) {
-    def mapParams(f, x) = match x { Prod(a, b) -> Prod(mapParams(f, a), mapParams(f, b)) }
-    def zipParams(f, x, y) = match (x, y) {
-        (Prod(a1, b1), Prod(a2, b2)) -> Prod(zipParams(f, a1, a2), zipParams(f, b1, b2)),
-    }
-    def collectParams(x, out) = match x {
-        Prod(a, b) -> { collectParams(a, out); collectParams(b, out) },
-    }
+  def mapParams(f, x) = match x { Prod(a, b) -> Prod(mapParams(f, a), mapParams(f, b)) }
+  def zipParams(f, x, y) = match (x, y) {
+    (Prod(a1, b1), Prod(a2, b2)) -> Prod(zipParams(f, a1, a2), zipParams(f, b1, b2)),
+  }
+  def collectParams(x, out) = match x {
+    Prod(a, b) -> { collectParams(a, out); collectParams(b, out) },
+  }
 }
 
 instance (Params a, Params b) => Params (Sum a b) {
-    def mapParams(f, x) = match x {
-        InL(a) -> InL(mapParams(f, a)),
-        InR(b) -> InR(mapParams(f, b)),
-    }
-    def zipParams(f, x, y) = match (x, y) {
-        (InL(a1), InL(a2)) -> InL(zipParams(f, a1, a2)),
-        (InR(b1), InR(b2)) -> InR(zipParams(f, b1, b2)),
-        (a, _) -> a,
-    }
-    def collectParams(x, out) = match x {
-        InL(a) -> collectParams(a, out),
-        InR(b) -> collectParams(b, out),
-    }
+  def mapParams(f, x) = match x {
+    InL(a) -> InL(mapParams(f, a)),
+    InR(b) -> InR(mapParams(f, b)),
+  }
+  def zipParams(f, x, y) = match (x, y) {
+    (InL(a1), InL(a2)) -> InL(zipParams(f, a1, a2)),
+    (InR(b1), InR(b2)) -> InR(zipParams(f, b1, b2)),
+    (a, _) -> a,
+  }
+  def collectParams(x, out) = match x {
+    InL(a) -> collectParams(a, out),
+    InR(b) -> collectParams(b, out),
+  }
 }
 
 instance (Params a) => Params (List a) {
-    def mapParams(f, xs) = map(xs, (x) -> mapParams(f, x))
-    def zipParams(f, xs, ys) = {
-        let cx = cellNew(xs);
-        let cy = cellNew(ys);
-        let acc = cellNew(Nil);
-        while (match (cellGet(cx), cellGet(cy)) { (Cons(_, _), Cons(_, _)) -> true, _ -> false }) {
-            match (cellGet(cx), cellGet(cy)) {
-                (Cons(a, ra), Cons(b, rb)) -> {
-                    cellSet(acc, Cons(zipParams(f, a, b), cellGet(acc)));
-                    cellSet(cx, ra);
-                    cellSet(cy, rb)
-                },
-                _ -> (),
-            }
-        };
-        listRev(cellGet(acc))
+  def mapParams(f, xs) = map(xs, (x) -> mapParams(f, x))
+  def zipParams(f, xs, ys) = {
+    let cx = cellNew(xs);
+    let cy = cellNew(ys);
+    let acc = cellNew(Nil);
+    while (match (cellGet(cx), cellGet(cy)) { (Cons(_, _), Cons(_, _)) -> true, _ -> false }) {
+      match (cellGet(cx), cellGet(cy)) {
+        (Cons(a, ra), Cons(b, rb)) -> {
+          cellSet(acc, Cons(zipParams(f, a, b), cellGet(acc)));
+          cellSet(cx, ra);
+          cellSet(cy, rb)
+        },
+        _ -> (),
+      }
+    };
+    listRev(cellGet(acc))
+  }
+  def collectParams(xs, out) = {
+    let cur = cellNew(xs);
+    while (match cellGet(cur) { Nil -> false, _ -> true }) {
+      match cellGet(cur) {
+        Cons(h, r) -> { collectParams(h, out); cellSet(cur, r) },
+        Nil -> (),
+      }
     }
-    def collectParams(xs, out) = {
-        let cur = cellNew(xs);
-        while (match cellGet(cur) { Nil -> false, _ -> true }) {
-            match cellGet(cur) {
-                Cons(h, r) -> { collectParams(h, out); cellSet(cur, r) },
-                Nil -> (),
-            }
-        }
-    }
+  }
 }
 
 instance (Params a) => Params (Option a) {
-    def mapParams(f, opt) = match opt {
-        Some(v) -> Some(mapParams(f, v)),
-        None -> None,
-    }
-    def zipParams(f, ox, oy) = match (ox, oy) {
-        (Some(x), Some(y)) -> Some(zipParams(f, x, y)),
-        _ -> None,
-    }
-    def collectParams(opt, out) = match opt {
-        Some(v) -> collectParams(v, out),
-        None -> (),
-    }
+  def mapParams(f, opt) = match opt {
+    Some(v) -> Some(mapParams(f, v)),
+    None -> None,
+  }
+  def zipParams(f, ox, oy) = match (ox, oy) {
+    (Some(x), Some(y)) -> Some(zipParams(f, x, y)),
+    _ -> None,
+  }
+  def collectParams(opt, out) = match opt {
+    Some(v) -> collectParams(v, out),
+    None -> (),
+  }
 }
 
 // Non-trainable hyperparameter fields inside layer ADTs pass through untouched!
 instance Params Int {
-    def mapParams(_, x) = x
-    def zipParams(_, x, _) = x
-    def collectParams(_, _) = ()
+  def mapParams(_, x) = x
+  def zipParams(_, x, _) = x
+  def collectParams(_, _) = ()
 }
 instance Params Float {
-    def mapParams(_, x) = x
-    def zipParams(_, x, _) = x
-    def collectParams(_, _) = ()
+  def mapParams(_, x) = x
+  def zipParams(_, x, _) = x
+  def collectParams(_, _) = ()
 }
 instance Params Bool {
-    def mapParams(_, x) = x
-    def zipParams(_, x, _) = x
-    def collectParams(_, _) = ()
+  def mapParams(_, x) = x
+  def zipParams(_, x, _) = x
+  def collectParams(_, _) = ()
 }
 instance Params String {
-    def mapParams(_, x) = x
-    def zipParams(_, x, _) = x
-    def collectParams(_, _) = ()
+  def mapParams(_, x) = x
+  def zipParams(_, x, _) = x
+  def collectParams(_, _) = ()
 }
 
 // ============================================================================
@@ -149,71 +149,71 @@ instance Params String {
 // ============================================================================
 
 pub def (Params m) => tryValueAndGrad(model: m, lossFn: m -> Tensor): Result (Float, m) String = {
-    let tp = beginTape();
-    let tracked = mapParams((t) -> stampLeaf(tp, t), model);
-    let loss: Tensor = lossFn(tracked);
-    if (loss.numel != 1) {
-        endTape(tp);
-        Err("valueAndGrad requires a scalar loss (numel == 1)")
-    } else {
-        let lossVal = item(loss);
-        let gradVec = runBackward(tp, loss);
-        let errOpt = takeAdError(tp);
-        endTape(tp);
-        match errOpt {
-            Some(errMsg) -> Err(errMsg),
-            None -> {
-                let grads = mapParams((t: Tensor) -> match vecGet(gradVec, t.nodeId) {
-                    Some(Some(g)) -> g,
-                    _ -> zerosLike(t),
-                }, tracked);
-                Ok((lossVal, grads))
-            },
-        }
+  let tp = beginTape();
+  let tracked = mapParams((t) -> stampLeaf(tp, t), model);
+  let loss: Tensor = lossFn(tracked);
+  if (loss.numel != 1) {
+    endTape(tp);
+    Err("valueAndGrad requires a scalar loss (numel == 1)")
+  } else {
+    let lossVal = item(loss);
+    let gradVec = runBackward(tp, loss);
+    let errOpt = takeAdError(tp);
+    endTape(tp);
+    match errOpt {
+      Some(errMsg) -> Err(errMsg),
+      None -> {
+        let grads = mapParams((t: Tensor) -> match vecGet(gradVec, t.nodeId) {
+          Some(Some(g)) -> g,
+          _ -> zerosLike(t),
+        }, tracked);
+        Ok((lossVal, grads))
+      },
     }
+  }
 }
 
 pub def (Params m) => valueAndGrad(model: m, lossFn: m -> Tensor): (Float, m) =
-    match tryValueAndGrad(model, lossFn) {
-        Ok(res) -> res,
-        Err(msg) -> {
-            printLn("[tensor.ad] FATAL: " + msg);
-            sys.proc.exit(1);
-            (0.0, model)
-        },
-    }
+  match tryValueAndGrad(model, lossFn) {
+    Ok(res) -> res,
+    Err(msg) -> {
+      printLn("[tensor.ad] FATAL: " + msg);
+      sys.proc.exit(1);
+      (0.0, model)
+    },
+  }
 
 pub def (Params m) => grad(model: m, lossFn: m -> Tensor): m = {
-    let (_, g) = valueAndGrad(model, lossFn);
-    g
+  let (_, g) = valueAndGrad(model, lossFn);
+  g
 }
 
 pub def (Params m) => paramCount(model: m): Int = {
-    let v = vecNew();
-    collectParams(model, v);
-    let total = cellNew(0);
-    let i = cellNew(0);
-    while (cellGet(i) < vecLen(v)) {
-        match vecGet(v, cellGet(i)) {
-            Some(t) -> cellSet(total, cellGet(total) + t.numel),
-            None -> (),
-        };
-        cellSet(i, cellGet(i) + 1)
+  let v = vecNew();
+  collectParams(model, v);
+  let total = cellNew(0);
+  let i = cellNew(0);
+  while (cellGet(i) < vecLen(v)) {
+    match vecGet(v, cellGet(i)) {
+      Some(t) -> cellSet(total, cellGet(total) + t.numel),
+      None -> (),
     };
-    cellGet(total)
+    cellSet(i, cellGet(i) + 1)
+  };
+  cellGet(total)
 }
 
 pub def (Params m) => gradNorm(grads: m): Float = {
-    let v = vecNew();
-    collectParams(grads, v);
-    let ss = cellNew(0.0);
-    let i = cellNew(0);
-    while (cellGet(i) < vecLen(v)) {
-        match vecGet(v, cellGet(i)) {
-            Some(t) -> cellSet(ss, cellGet(ss) + sumSqFloat(t)),
-            None -> (),
-        };
-        cellSet(i, cellGet(i) + 1)
+  let v = vecNew();
+  collectParams(grads, v);
+  let ss = cellNew(0.0);
+  let i = cellNew(0);
+  while (cellGet(i) < vecLen(v)) {
+    match vecGet(v, cellGet(i)) {
+      Some(t) -> cellSet(ss, cellGet(ss) + sumSqFloat(t)),
+      None -> (),
     };
-    f32ToFloat(mathSqrtF32(floatToF32(cellGet(ss))))
+    cellSet(i, cellGet(i) + 1)
+  };
+  f32ToFloat(mathSqrtF32(floatToF32(cellGet(ss))))
 }

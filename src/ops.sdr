@@ -9,55 +9,55 @@ use std.str.intToStr
 use sys.proc
 use tensor.backend.{Device, Cpu, devId, sgemmCpu, bgemmCpu}
 use tensor.cpu.{
-    cpuFill, cpuCopyAt, cpuBinopSame, cpuScale, cpuAddScalar, cpuPowScalarFwd, cpuPowScalarBwd,
-    cpuClampFwd, cpuClampBwd, cpuLeakyReluFwd, cpuLeakyReluBwd,
-    cpuBcastVecScalar, cpuBcast2dRow, cpuBcast2dCol, cpuBcast3dMid,
-    cpuReduceAllToBuf, cpuReduce2dOuter, cpuReduce2dInner, cpuReduce3dMid, cpuReduce3dOuterInner,
-    cpuBcastBinop, cpuBcastReduceSum, cpuUnaryFwd, cpuUnaryBwd,
-    cpuSliceAxisFwd, cpuSliceAxisBwd, cpuSliceInsert, cpuSumAxis, cpuSumAxisBwd, cpuMaxAxis, cpuMaxAxisBwd, cpuSumAll, cpuSumSq,
-    cpuRmsNormFwd, cpuRmsNormBwdEx, cpuLayerNormFwd, cpuLayerNormBwdEx,
-    cpuL2NormLastFwd, cpuL2NormLastBwd, cpuSoftmaxFwd, cpuSoftmaxBwd,
-    cpuLogSumExpFwd, cpuLogSumExpBwd, cpuCrossEntropyFwd, cpuCrossEntropyBwd,
-    cpuEmbeddingFwd, cpuEmbeddingBwd, cpuRope,
-    cpuTranspose2d, cpuTranspose0213, cpuCausalMaskAdd
+  cpuFill, cpuCopyAt, cpuBinopSame, cpuScale, cpuAddScalar, cpuPowScalarFwd, cpuPowScalarBwd,
+  cpuClampFwd, cpuClampBwd, cpuLeakyReluFwd, cpuLeakyReluBwd,
+  cpuBcastVecScalar, cpuBcast2dRow, cpuBcast2dCol, cpuBcast3dMid,
+  cpuReduceAllToBuf, cpuReduce2dOuter, cpuReduce2dInner, cpuReduce3dMid, cpuReduce3dOuterInner,
+  cpuBcastBinop, cpuBcastReduceSum, cpuUnaryFwd, cpuUnaryBwd,
+  cpuSliceAxisFwd, cpuSliceAxisBwd, cpuSliceInsert, cpuSumAxis, cpuSumAxisBwd, cpuMaxAxis, cpuMaxAxisBwd, cpuSumAll, cpuSumSq,
+  cpuRmsNormFwd, cpuRmsNormBwdEx, cpuLayerNormFwd, cpuLayerNormBwdEx,
+  cpuL2NormLastFwd, cpuL2NormLastBwd, cpuSoftmaxFwd, cpuSoftmaxBwd,
+  cpuLogSumExpFwd, cpuLogSumExpBwd, cpuCrossEntropyFwd, cpuCrossEntropyBwd,
+  cpuEmbeddingFwd, cpuEmbeddingBwd, cpuRope,
+  cpuTranspose2d, cpuTranspose0213, cpuCausalMaskAdd
 }
 use tensor.cuda.{
-    cudaCopyAt, cudaSgemm, cudaBgemm, cudaBinopSame, cudaScale, cudaAddScalar,
-    cudaPowScalarFwd, cudaPowScalarBwd, cudaClampFwd, cudaClampBwd,
-    cudaLeakyReluFwd, cudaLeakyReluBwd, cudaBcastBinop, cudaBcastReduceSum,
-    cudaUnaryFwd, cudaUnaryBwd, cudaSliceAxisFwd, cudaSliceAxisBwd,
-    cudaSumAxis, cudaMaxAxis, cudaMaxAxisBwd, cudaSumAll, cudaSumSq,
-    cudaRmsNormFwd, cudaRmsNormBwd, cudaLayerNormFwd, cudaLayerNormBwd,
-    cudaL2NormLastFwd, cudaL2NormLastBwd, cudaSoftmaxFwd, cudaSoftmaxBwd,
-    cudaLogSumExpFwd, cudaLogSumExpBwd, cudaCrossEntropyFwd, cudaCrossEntropyBwd,
-    cudaEmbeddingFwd, cudaEmbeddingBwd, cudaRope,
-    cudaTranspose2d, cudaTranspose0213, cudaCausalMaskAdd,
-    cudaGemmNTBf16, cudaGemmNNBf16, cudaGemmNTFp8
+  cudaCopyAt, cudaSgemm, cudaBgemm, cudaBinopSame, cudaScale, cudaAddScalar,
+  cudaPowScalarFwd, cudaPowScalarBwd, cudaClampFwd, cudaClampBwd,
+  cudaLeakyReluFwd, cudaLeakyReluBwd, cudaBcastBinop, cudaBcastReduceSum,
+  cudaUnaryFwd, cudaUnaryBwd, cudaSliceAxisFwd, cudaSliceAxisBwd,
+  cudaSumAxis, cudaMaxAxis, cudaMaxAxisBwd, cudaSumAll, cudaSumSq,
+  cudaRmsNormFwd, cudaRmsNormBwd, cudaLayerNormFwd, cudaLayerNormBwd,
+  cudaL2NormLastFwd, cudaL2NormLastBwd, cudaSoftmaxFwd, cudaSoftmaxBwd,
+  cudaLogSumExpFwd, cudaLogSumExpBwd, cudaCrossEntropyFwd, cudaCrossEntropyBwd,
+  cudaEmbeddingFwd, cudaEmbeddingBwd, cudaRope,
+  cudaTranspose2d, cudaTranspose0213, cudaCausalMaskAdd,
+  cudaGemmNTBf16, cudaGemmNNBf16, cudaGemmNTFp8
 }
 use tensor.tensor.{
-    Tensor, IntTensor, Bf16Weight, Fp8Weight, bf16WeightToTensor, fp8WeightToTensor,
-    allocTensorOn, fullOn, zerosOn, cloneTensor, detach, item, axpyInPlace,
-    shapeEq, shapeProd, dimAt, normalizeAxis, broadcastShape, broadcastStrides, packI32List,
-    customVjp, resolveTape, findActiveTape, tapeNeedsGrad,
-    isMetal, isCuda, syncDevice, checkSavedVersion, checkTapeReadVersion,
-    IrOp, IrBin, IrUnary, IrScale, IrAddScalar, IrPowScalar, IrClamp, IrLeakyRelu,
-    JitTrace, resolveJitTrace, materializeSymbolic, jitPushScalar, jitRecordNode
+  Tensor, IntTensor, Bf16Weight, Fp8Weight, bf16WeightToTensor, fp8WeightToTensor,
+  allocTensorOn, fullOn, zerosOn, cloneTensor, detach, item, axpyInPlace,
+  shapeEq, shapeProd, dimAt, normalizeAxis, broadcastShape, broadcastStrides, packI32List,
+  customVjp, resolveTape, findActiveTape, tapeNeedsGrad,
+  isMetal, isCuda, syncDevice, checkSavedVersion, checkTapeReadVersion,
+  IrOp, IrBin, IrUnary, IrScale, IrAddScalar, IrPowScalar, IrClamp, IrLeakyRelu,
+  JitTrace, resolveJitTrace, materializeSymbolic, jitPushScalar, jitRecordNode
 }
 use tensor.metal.{
-    metalSgemm, metalBgemm, metalBinopSame, metalScaleOrAxpy,
-    metalUnaryFwd, metalUnaryBwd, metalRmsNormFwd, metalRmsNormBwdEx,
-    metalSoftmaxFwd, metalSoftmaxBwd, metalRope,
-    metalTranspose2d, metalTranspose0213, metalCausalMaskAdd,
-    metalCopy, metalFill, metalFillFromBuf,
-    metalAddScalar, metalPowScalarFwd, metalPowScalarBwd,
-    metalClampFwd, metalClampBwd, metalLeakyReluFwd, metalLeakyReluBwd,
-    metalBcastVecScalar, metalBcast2d, metalBcast3dMid, metalBcastNd,
-    metalReduceAllToBuf, metalSumAxis, metalSumAxisBwd, metalBcastReduceNd,
-    metalLogSumExpFwd, metalLogSumExpBwd,
-    metalSliceAxisFwd, metalSliceAxisBwd, metalSliceInsert,
-    metalMaxAxisFwd, metalMaxAxisBwd,
-    metalL2NormLastFwd, metalL2NormLastBwd,
-    metalLayerNormFwd, metalLayerNormBwdEx
+  metalSgemm, metalBgemm, metalBinopSame, metalScaleOrAxpy,
+  metalUnaryFwd, metalUnaryBwd, metalRmsNormFwd, metalRmsNormBwdEx,
+  metalSoftmaxFwd, metalSoftmaxBwd, metalRope,
+  metalTranspose2d, metalTranspose0213, metalCausalMaskAdd,
+  metalCopy, metalFill, metalFillFromBuf,
+  metalAddScalar, metalPowScalarFwd, metalPowScalarBwd,
+  metalClampFwd, metalClampBwd, metalLeakyReluFwd, metalLeakyReluBwd,
+  metalBcastVecScalar, metalBcast2d, metalBcast3dMid, metalBcastNd,
+  metalReduceAllToBuf, metalSumAxis, metalSumAxisBwd, metalBcastReduceNd,
+  metalLogSumExpFwd, metalLogSumExpBwd,
+  metalSliceAxisFwd, metalSliceAxisBwd, metalSliceInsert,
+  metalMaxAxisFwd, metalMaxAxisBwd,
+  metalL2NormLastFwd, metalL2NormLastBwd,
+  metalLayerNormFwd, metalLayerNormBwdEx
 }
 
 // ============================================================================
@@ -67,475 +67,475 @@ use tensor.metal.{
 // Coalesce `(outShape, aStrides, bStrides)` by dropping size-1 axes and merging
 // contiguous adjacent axes (from innermost outward), minimizing rank for SIMD dispatch.
 def coalesceBcast2(sh: List Int, sa: List Int, sb: List Int): List (Int, Int, Int) = {
-    let csh = cellNew(listRev(sh));
-    let csa = cellNew(listRev(sa));
-    let csb = cellNew(listRev(sb));
-    let acc = cellNew(Nil);
-    while (match (cellGet(csh), cellGet(csa), cellGet(csb)) { (Cons(_, _), Cons(_, _), Cons(_, _)) -> true, _ -> false }) {
-        match (cellGet(csh), cellGet(csa), cellGet(csb)) {
-            (Cons(d, rsh), Cons(xa, rsa), Cons(xb, rsb)) -> {
-                if (d != 1) {
-                    match cellGet(acc) {
-                        Cons((dn, xan, xbn), rest) ->
-                            if (xa == xan * dn && xb == xbn * dn) cellSet(acc, Cons((d * dn, xan, xbn), rest))
-                            else cellSet(acc, Cons((d, xa, xb), cellGet(acc))),
-                        Nil -> cellSet(acc, Cons((d, xa, xb), Nil)),
-                    }
-                } else ();
-                cellSet(csh, rsh);
-                cellSet(csa, rsa);
-                cellSet(csb, rsb)
-            },
-            _ -> (),
-        }
-    };
-    cellGet(acc)
+  let csh = cellNew(listRev(sh));
+  let csa = cellNew(listRev(sa));
+  let csb = cellNew(listRev(sb));
+  let acc = cellNew(Nil);
+  while (match (cellGet(csh), cellGet(csa), cellGet(csb)) { (Cons(_, _), Cons(_, _), Cons(_, _)) -> true, _ -> false }) {
+    match (cellGet(csh), cellGet(csa), cellGet(csb)) {
+      (Cons(d, rsh), Cons(xa, rsa), Cons(xb, rsb)) -> {
+        if (d != 1) {
+          match cellGet(acc) {
+            Cons((dn, xan, xbn), rest) ->
+              if (xa == xan * dn && xb == xbn * dn) cellSet(acc, Cons((d * dn, xan, xbn), rest))
+              else cellSet(acc, Cons((d, xa, xb), cellGet(acc))),
+            Nil -> cellSet(acc, Cons((d, xa, xb), Nil)),
+          }
+        } else ();
+        cellSet(csh, rsh);
+        cellSet(csa, rsa);
+        cellSet(csb, rsb)
+      },
+      _ -> (),
+    }
+  };
+  cellGet(acc)
 }
 
 def coalesceReduce1(sh: List Int, sd: List Int): List (Int, Int) = {
-    let csh = cellNew(listRev(sh));
-    let csd = cellNew(listRev(sd));
-    let acc = cellNew(Nil);
-    while (match (cellGet(csh), cellGet(csd)) { (Cons(_, _), Cons(_, _)) -> true, _ -> false }) {
-        match (cellGet(csh), cellGet(csd)) {
-            (Cons(d, rsh), Cons(xd, rsd)) -> {
-                if (d != 1) {
-                    match cellGet(acc) {
-                        Cons((dn, xdn), rest) ->
-                            if (xd == xdn * dn) cellSet(acc, Cons((d * dn, xdn), rest))
-                            else cellSet(acc, Cons((d, xd), cellGet(acc))),
-                        Nil -> cellSet(acc, Cons((d, xd), Nil)),
-                    }
-                } else ();
-                cellSet(csh, rsh);
-                cellSet(csd, rsd)
-            },
-            _ -> (),
-        }
-    };
-    cellGet(acc)
+  let csh = cellNew(listRev(sh));
+  let csd = cellNew(listRev(sd));
+  let acc = cellNew(Nil);
+  while (match (cellGet(csh), cellGet(csd)) { (Cons(_, _), Cons(_, _)) -> true, _ -> false }) {
+    match (cellGet(csh), cellGet(csd)) {
+      (Cons(d, rsh), Cons(xd, rsd)) -> {
+        if (d != 1) {
+          match cellGet(acc) {
+            Cons((dn, xdn), rest) ->
+              if (xd == xdn * dn) cellSet(acc, Cons((d * dn, xdn), rest))
+              else cellSet(acc, Cons((d, xd), cellGet(acc))),
+            Nil -> cellSet(acc, Cons((d, xd), Nil)),
+          }
+        } else ();
+        cellSet(csh, rsh);
+        cellSet(csd, rsd)
+      },
+      _ -> (),
+    }
+  };
+  cellGet(acc)
 }
 
 def dispatchCpuBcastBinop(op: Int, outSh: List Int, aSh: List Int, bSh: List Int, a: Tensor, b: Tensor, out: Tensor): Void = {
-    let saList = broadcastStrides(aSh, outSh);
-    let sbList = broadcastStrides(bSh, outSh);
-    let coal = coalesceBcast2(outSh, saList, sbList);
-    match coal {
-        Nil -> cpuBinopSame(op, a.buf, b.buf, out.buf, 1),
-        Cons((n, sa0, sb0), Nil) ->
-            if (sa0 == 1 && sb0 == 1) cpuBinopSame(op, a.buf, b.buf, out.buf, n)
-            else if (sa0 == 1 && sb0 == 0) cpuBcastVecScalar(op, a.buf, b.buf, out.buf, n, true)
-            else if (sa0 == 0 && sb0 == 1) cpuBcastVecScalar(op, a.buf, b.buf, out.buf, n, false)
-            else if (sa0 == 0 && sb0 == 0) cpuBcastVecScalar(op, a.buf, b.buf, out.buf, n, true)
-            else {
-                let shBuf = packI32List(outSh);
-                let saBuf = packI32List(saList);
-                let sbBuf = packI32List(sbList);
-                cpuBcastBinop(op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
-            },
-        Cons((d0, sa0, sb0), Cons((d1, sa1, sb1), Nil)) ->
-            if (sa0 == d1 && sa1 == 1 && sb0 == 0 && sb1 == 1) cpuBcast2dRow(op, a.buf, b.buf, out.buf, d0, d1, true)
-            else if (sa0 == 0 && sa1 == 1 && sb0 == d1 && sb1 == 1) cpuBcast2dRow(op, a.buf, b.buf, out.buf, d0, d1, false)
-            else if (sa0 == d1 && sa1 == 1 && sb0 == 1 && sb1 == 0) cpuBcast2dCol(op, a.buf, b.buf, out.buf, d0, d1, true)
-            else if (sa0 == 1 && sa1 == 0 && sb0 == d1 && sb1 == 1) cpuBcast2dCol(op, a.buf, b.buf, out.buf, d0, d1, false)
-            else {
-                let shBuf = packI32List(outSh);
-                let saBuf = packI32List(saList);
-                let sbBuf = packI32List(sbList);
-                cpuBcastBinop(op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
-            },
-        Cons((d0, sa0, sb0), Cons((d1, sa1, sb1), Cons((d2, sa2, sb2), Nil))) ->
-            if (sa0 == d1 * d2 && sa1 == d2 && sa2 == 1 && sb0 == d2 && sb1 == 0 && sb2 == 1)
-                cpuBcast3dMid(op, a.buf, b.buf, out.buf, d0, d1, d2, true)
-            else if (sa0 == d2 && sa1 == 0 && sa2 == 1 && sb0 == d1 * d2 && sb1 == d2 && sb2 == 1)
-                cpuBcast3dMid(op, a.buf, b.buf, out.buf, d0, d1, d2, false)
-            else {
-                let shBuf = packI32List(outSh);
-                let saBuf = packI32List(saList);
-                let sbBuf = packI32List(sbList);
-                cpuBcastBinop(op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
-            },
-        _ -> {
-            let shBuf = packI32List(outSh);
-            let saBuf = packI32List(saList);
-            let sbBuf = packI32List(sbList);
-            cpuBcastBinop(op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
-        },
-    }
+  let saList = broadcastStrides(aSh, outSh);
+  let sbList = broadcastStrides(bSh, outSh);
+  let coal = coalesceBcast2(outSh, saList, sbList);
+  match coal {
+    Nil -> cpuBinopSame(op, a.buf, b.buf, out.buf, 1),
+    Cons((n, sa0, sb0), Nil) ->
+      if (sa0 == 1 && sb0 == 1) cpuBinopSame(op, a.buf, b.buf, out.buf, n)
+      else if (sa0 == 1 && sb0 == 0) cpuBcastVecScalar(op, a.buf, b.buf, out.buf, n, true)
+      else if (sa0 == 0 && sb0 == 1) cpuBcastVecScalar(op, a.buf, b.buf, out.buf, n, false)
+      else if (sa0 == 0 && sb0 == 0) cpuBcastVecScalar(op, a.buf, b.buf, out.buf, n, true)
+      else {
+        let shBuf = packI32List(outSh);
+        let saBuf = packI32List(saList);
+        let sbBuf = packI32List(sbList);
+        cpuBcastBinop(op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
+      },
+    Cons((d0, sa0, sb0), Cons((d1, sa1, sb1), Nil)) ->
+      if (sa0 == d1 && sa1 == 1 && sb0 == 0 && sb1 == 1) cpuBcast2dRow(op, a.buf, b.buf, out.buf, d0, d1, true)
+      else if (sa0 == 0 && sa1 == 1 && sb0 == d1 && sb1 == 1) cpuBcast2dRow(op, a.buf, b.buf, out.buf, d0, d1, false)
+      else if (sa0 == d1 && sa1 == 1 && sb0 == 1 && sb1 == 0) cpuBcast2dCol(op, a.buf, b.buf, out.buf, d0, d1, true)
+      else if (sa0 == 1 && sa1 == 0 && sb0 == d1 && sb1 == 1) cpuBcast2dCol(op, a.buf, b.buf, out.buf, d0, d1, false)
+      else {
+        let shBuf = packI32List(outSh);
+        let saBuf = packI32List(saList);
+        let sbBuf = packI32List(sbList);
+        cpuBcastBinop(op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
+      },
+    Cons((d0, sa0, sb0), Cons((d1, sa1, sb1), Cons((d2, sa2, sb2), Nil))) ->
+      if (sa0 == d1 * d2 && sa1 == d2 && sa2 == 1 && sb0 == d2 && sb1 == 0 && sb2 == 1)
+        cpuBcast3dMid(op, a.buf, b.buf, out.buf, d0, d1, d2, true)
+      else if (sa0 == d2 && sa1 == 0 && sa2 == 1 && sb0 == d1 * d2 && sb1 == d2 && sb2 == 1)
+        cpuBcast3dMid(op, a.buf, b.buf, out.buf, d0, d1, d2, false)
+      else {
+        let shBuf = packI32List(outSh);
+        let saBuf = packI32List(saList);
+        let sbBuf = packI32List(sbList);
+        cpuBcastBinop(op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
+      },
+    _ -> {
+      let shBuf = packI32List(outSh);
+      let saBuf = packI32List(saList);
+      let sbBuf = packI32List(sbList);
+      cpuBcastBinop(op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
+    },
+  }
 }
 
 def dispatchCpuBcastReduceSum(srcSh: List Int, targetSh: List Int, g: Tensor, out: Tensor): Void =
-    if (out.numel == 0) ()
-    else if (g.numel == 0) cpuFill(out.buf, out.numel, floatToF32(0.0))
-    else if (out.numel == 1) {
-        cpuReduceAllToBuf(g.buf, out.buf, g.numel)
-    } else {
-        let stList = broadcastStrides(targetSh, srcSh);
-        let coal = coalesceReduce1(srcSh, stList);
-        match coal {
-            Nil -> cpuReduceAllToBuf(g.buf, out.buf, g.numel),
-            Cons((n, s0), Nil) ->
-                if (s0 == 0) cpuReduceAllToBuf(g.buf, out.buf, n)
-                else if (s0 == 1) cpuCopyAt(out.buf, 0, g.buf, 0, n)
-                else {
-                    let shBuf = packI32List(srcSh);
-                    let stBuf = packI32List(stList);
-                    cpuBcastReduceSum(len(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
-                },
-            Cons((d0, s0), Cons((d1, s1), Nil)) ->
-                if (s0 == 0 && s1 == 1) cpuReduce2dOuter(g.buf, out.buf, d0, d1)
-                else if (s0 == 1 && s1 == 0) cpuReduce2dInner(g.buf, out.buf, d0, d1)
-                else {
-                    let shBuf = packI32List(srcSh);
-                    let stBuf = packI32List(stList);
-                    cpuBcastReduceSum(len(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
-                },
-            Cons((d0, s0), Cons((d1, s1), Cons((d2, s2), Nil))) ->
-                if (s0 == d2 && s1 == 0 && s2 == 1) cpuReduce3dMid(g.buf, out.buf, d0, d1, d2)
-                else if (s0 == 0 && s1 == 1 && s2 == 0) cpuReduce3dOuterInner(g.buf, out.buf, d0, d1, d2)
-                else {
-                    let shBuf = packI32List(srcSh);
-                    let stBuf = packI32List(stList);
-                    cpuBcastReduceSum(len(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
-                },
-            _ -> {
-                let shBuf = packI32List(srcSh);
-                let stBuf = packI32List(stList);
-                cpuBcastReduceSum(len(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
-            },
-        }
+  if (out.numel == 0) ()
+  else if (g.numel == 0) cpuFill(out.buf, out.numel, floatToF32(0.0))
+  else if (out.numel == 1) {
+    cpuReduceAllToBuf(g.buf, out.buf, g.numel)
+  } else {
+    let stList = broadcastStrides(targetSh, srcSh);
+    let coal = coalesceReduce1(srcSh, stList);
+    match coal {
+      Nil -> cpuReduceAllToBuf(g.buf, out.buf, g.numel),
+      Cons((n, s0), Nil) ->
+        if (s0 == 0) cpuReduceAllToBuf(g.buf, out.buf, n)
+        else if (s0 == 1) cpuCopyAt(out.buf, 0, g.buf, 0, n)
+        else {
+          let shBuf = packI32List(srcSh);
+          let stBuf = packI32List(stList);
+          cpuBcastReduceSum(len(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
+        },
+      Cons((d0, s0), Cons((d1, s1), Nil)) ->
+        if (s0 == 0 && s1 == 1) cpuReduce2dOuter(g.buf, out.buf, d0, d1)
+        else if (s0 == 1 && s1 == 0) cpuReduce2dInner(g.buf, out.buf, d0, d1)
+        else {
+          let shBuf = packI32List(srcSh);
+          let stBuf = packI32List(stList);
+          cpuBcastReduceSum(len(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
+        },
+      Cons((d0, s0), Cons((d1, s1), Cons((d2, s2), Nil))) ->
+        if (s0 == d2 && s1 == 0 && s2 == 1) cpuReduce3dMid(g.buf, out.buf, d0, d1, d2)
+        else if (s0 == 0 && s1 == 1 && s2 == 0) cpuReduce3dOuterInner(g.buf, out.buf, d0, d1, d2)
+        else {
+          let shBuf = packI32List(srcSh);
+          let stBuf = packI32List(stList);
+          cpuBcastReduceSum(len(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
+        },
+      _ -> {
+        let shBuf = packI32List(srcSh);
+        let stBuf = packI32List(stList);
+        cpuBcastReduceSum(len(srcSh), g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
+      },
     }
+  }
 
 def splitCoal3(coal: List (Int, Int, Int)): (List Int, List Int, List Int) = {
-    let shRev = cell Nil;
-    let saRev = cell Nil;
-    let sbRev = cell Nil;
-    let cur = cell coal;
-    while (match @cur { Nil -> false, _ -> true }) {
-        match @cur {
-            Cons((d, sa, sb), r) -> {
-                shRev <- Cons(d, @shRev);
-                saRev <- Cons(sa, @saRev);
-                sbRev <- Cons(sb, @sbRev);
-                cur <- r
-            },
-            Nil -> (),
-        }
-    };
-    (listRev(@shRev), listRev(@saRev), listRev(@sbRev))
+  let shRev = cell Nil;
+  let saRev = cell Nil;
+  let sbRev = cell Nil;
+  let cur = cell coal;
+  while (match @cur { Nil -> false, _ -> true }) {
+    match @cur {
+      Cons((d, sa, sb), r) -> {
+        shRev <- Cons(d, @shRev);
+        saRev <- Cons(sa, @saRev);
+        sbRev <- Cons(sb, @sbRev);
+        cur <- r
+      },
+      Nil -> (),
+    }
+  };
+  (listRev(@shRev), listRev(@saRev), listRev(@sbRev))
 }
 
 def dispatchMetalBcastNd(op: Int, coal: List (Int, Int, Int), outSh: List Int, aSh: List Int, bSh: List Int, a: Tensor, b: Tensor, out: Tensor): Void = {
-    let (cSh, cSa, cSb) = splitCoal3(coal);
-    if (len(cSh) <= 16) {
-        metalBcastNd(op, out.numel, cSh, cSa, cSb, a.gpuBuf, b.gpuBuf, out.gpuBuf)
-    } else {
-        syncDevice(a.device);
-        dispatchCpuBcastBinop(op, outSh, aSh, bSh, a, b, out)
-    }
+  let (cSh, cSa, cSb) = splitCoal3(coal);
+  if (len(cSh) <= 16) {
+    metalBcastNd(op, out.numel, cSh, cSa, cSb, a.gpuBuf, b.gpuBuf, out.gpuBuf)
+  } else {
+    syncDevice(a.device);
+    dispatchCpuBcastBinop(op, outSh, aSh, bSh, a, b, out)
+  }
 }
 
 def dispatchMetalBcastBinop(op: Int, outSh: List Int, aSh: List Int, bSh: List Int, a: Tensor, b: Tensor, out: Tensor): Void = {
-    let saList = broadcastStrides(aSh, outSh);
-    let sbList = broadcastStrides(bSh, outSh);
-    let coal = coalesceBcast2(outSh, saList, sbList);
-    match coal {
-        Nil -> metalBinopSame(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, 1),
-        Cons((n, sa0, sb0), Nil) ->
-            if (sa0 == 1 && sb0 == 1) metalBinopSame(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, n)
-            else if (sa0 == 1 && sb0 == 0) metalBcastVecScalar(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, n, true)
-            else if (sa0 == 0 && sb0 == 1) metalBcastVecScalar(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, n, false)
-            else if (sa0 == 0 && sb0 == 0) metalBcastVecScalar(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, n, true)
-            else dispatchMetalBcastNd(op, coal, outSh, aSh, bSh, a, b, out),
-        Cons((d0, sa0, sb0), Cons((d1, sa1, sb1), Nil)) ->
-            if (sa0 == d1 && sa1 == 1 && sb0 == 0 && sb1 == 1) metalBcast2d(true, op, a.gpuBuf, b.gpuBuf, out.gpuBuf, d0, d1, true)
-            else if (sa0 == 0 && sa1 == 1 && sb0 == d1 && sb1 == 1) metalBcast2d(true, op, a.gpuBuf, b.gpuBuf, out.gpuBuf, d0, d1, false)
-            else if (sa0 == d1 && sa1 == 1 && sb0 == 1 && sb1 == 0) metalBcast2d(false, op, a.gpuBuf, b.gpuBuf, out.gpuBuf, d0, d1, true)
-            else if (sa0 == 1 && sa1 == 0 && sb0 == d1 && sb1 == 1) metalBcast2d(false, op, a.gpuBuf, b.gpuBuf, out.gpuBuf, d0, d1, false)
-            else dispatchMetalBcastNd(op, coal, outSh, aSh, bSh, a, b, out),
-        Cons((d0, sa0, sb0), Cons((d1, sa1, sb1), Cons((d2, sa2, sb2), Nil))) ->
-            if (sa0 == d1 * d2 && sa1 == d2 && sa2 == 1 && sb0 == d2 && sb1 == 0 && sb2 == 1)
-                metalBcast3dMid(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, d0, d1, d2, true)
-            else if (sa0 == d2 && sa1 == 0 && sa2 == 1 && sb0 == d1 * d2 && sb1 == d2 && sb2 == 1)
-                metalBcast3dMid(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, d0, d1, d2, false)
-            else dispatchMetalBcastNd(op, coal, outSh, aSh, bSh, a, b, out),
-        _ -> dispatchMetalBcastNd(op, coal, outSh, aSh, bSh, a, b, out),
-    }
+  let saList = broadcastStrides(aSh, outSh);
+  let sbList = broadcastStrides(bSh, outSh);
+  let coal = coalesceBcast2(outSh, saList, sbList);
+  match coal {
+    Nil -> metalBinopSame(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, 1),
+    Cons((n, sa0, sb0), Nil) ->
+      if (sa0 == 1 && sb0 == 1) metalBinopSame(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, n)
+      else if (sa0 == 1 && sb0 == 0) metalBcastVecScalar(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, n, true)
+      else if (sa0 == 0 && sb0 == 1) metalBcastVecScalar(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, n, false)
+      else if (sa0 == 0 && sb0 == 0) metalBcastVecScalar(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, n, true)
+      else dispatchMetalBcastNd(op, coal, outSh, aSh, bSh, a, b, out),
+    Cons((d0, sa0, sb0), Cons((d1, sa1, sb1), Nil)) ->
+      if (sa0 == d1 && sa1 == 1 && sb0 == 0 && sb1 == 1) metalBcast2d(true, op, a.gpuBuf, b.gpuBuf, out.gpuBuf, d0, d1, true)
+      else if (sa0 == 0 && sa1 == 1 && sb0 == d1 && sb1 == 1) metalBcast2d(true, op, a.gpuBuf, b.gpuBuf, out.gpuBuf, d0, d1, false)
+      else if (sa0 == d1 && sa1 == 1 && sb0 == 1 && sb1 == 0) metalBcast2d(false, op, a.gpuBuf, b.gpuBuf, out.gpuBuf, d0, d1, true)
+      else if (sa0 == 1 && sa1 == 0 && sb0 == d1 && sb1 == 1) metalBcast2d(false, op, a.gpuBuf, b.gpuBuf, out.gpuBuf, d0, d1, false)
+      else dispatchMetalBcastNd(op, coal, outSh, aSh, bSh, a, b, out),
+    Cons((d0, sa0, sb0), Cons((d1, sa1, sb1), Cons((d2, sa2, sb2), Nil))) ->
+      if (sa0 == d1 * d2 && sa1 == d2 && sa2 == 1 && sb0 == d2 && sb1 == 0 && sb2 == 1)
+        metalBcast3dMid(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, d0, d1, d2, true)
+      else if (sa0 == d2 && sa1 == 0 && sa2 == 1 && sb0 == d1 * d2 && sb1 == d2 && sb2 == 1)
+        metalBcast3dMid(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, d0, d1, d2, false)
+      else dispatchMetalBcastNd(op, coal, outSh, aSh, bSh, a, b, out),
+    _ -> dispatchMetalBcastNd(op, coal, outSh, aSh, bSh, a, b, out),
+  }
 }
 
 def dispatchMetalReduceNd(coal: List (Int, Int), srcSh: List Int, targetSh: List Int, g: Tensor, out: Tensor): Void = {
-    let presDims = cell Nil;
-    let presStrides = cell Nil;
-    let redDims = cell Nil;
-    let redStrides = cell Nil;
-    let srcStride = cell 1;
-    let redTotal = cell 1;
-    let cur = cell listRev(coal);
-    while (match @cur { Nil -> false, _ -> true }) {
-        match @cur {
-            Cons((d, sd), r) -> {
-                let st = @srcStride;
-                if (sd == 0) {
-                    redDims <- Cons(d, @redDims);
-                    redStrides <- Cons(st, @redStrides);
-                    redTotal <- @redTotal * d
-                } else {
-                    presDims <- Cons(d, @presDims);
-                    presStrides <- Cons(st, @presStrides)
-                };
-                srcStride <- st * d;
-                cur <- r
-            },
-            Nil -> (),
-        }
-    };
-    let pd = @presDims;
-    let rd = @redDims;
-    if (len(pd) <= 16 && len(rd) <= 16) {
-        metalBcastReduceNd(out.numel, @redTotal, pd, @presStrides, rd, @redStrides, g.gpuBuf, out.gpuBuf)
-    } else {
-        syncDevice(g.device);
-        dispatchCpuBcastReduceSum(srcSh, targetSh, g, out)
+  let presDims = cell Nil;
+  let presStrides = cell Nil;
+  let redDims = cell Nil;
+  let redStrides = cell Nil;
+  let srcStride = cell 1;
+  let redTotal = cell 1;
+  let cur = cell listRev(coal);
+  while (match @cur { Nil -> false, _ -> true }) {
+    match @cur {
+      Cons((d, sd), r) -> {
+        let st = @srcStride;
+        if (sd == 0) {
+          redDims <- Cons(d, @redDims);
+          redStrides <- Cons(st, @redStrides);
+          redTotal <- @redTotal * d
+        } else {
+          presDims <- Cons(d, @presDims);
+          presStrides <- Cons(st, @presStrides)
+        };
+        srcStride <- st * d;
+        cur <- r
+      },
+      Nil -> (),
     }
+  };
+  let pd = @presDims;
+  let rd = @redDims;
+  if (len(pd) <= 16 && len(rd) <= 16) {
+    metalBcastReduceNd(out.numel, @redTotal, pd, @presStrides, rd, @redStrides, g.gpuBuf, out.gpuBuf)
+  } else {
+    syncDevice(g.device);
+    dispatchCpuBcastReduceSum(srcSh, targetSh, g, out)
+  }
 }
 
 def dispatchMetalBcastReduceSum(srcSh: List Int, targetSh: List Int, g: Tensor, out: Tensor): Void =
-    if (out.numel == 0) ()
-    else if (g.numel == 0) metalFill(out.gpuBuf, floatToF32(0.0), out.numel)
-    else if (out.numel == 1) metalReduceAllToBuf(g.gpuBuf, out.gpuBuf, g.numel)
-    else {
-        let stList = broadcastStrides(targetSh, srcSh);
-        let coal = coalesceReduce1(srcSh, stList);
-        match coal {
-            Nil -> metalReduceAllToBuf(g.gpuBuf, out.gpuBuf, g.numel),
-            Cons((n, s0), Nil) ->
-                if (s0 == 0) metalReduceAllToBuf(g.gpuBuf, out.gpuBuf, n)
-                else if (s0 == 1) metalCopy(g.gpuBuf, out.gpuBuf, n)
-                else dispatchMetalReduceNd(coal, srcSh, targetSh, g, out),
-            Cons((d0, s0), Cons((d1, s1), Nil)) ->
-                if (s0 == 0 && s1 == 1) metalSumAxis(g.gpuBuf, out.gpuBuf, 1, d0, d1)
-                else if (s0 == 1 && s1 == 0) metalSumAxis(g.gpuBuf, out.gpuBuf, d0, d1, 1)
-                else dispatchMetalReduceNd(coal, srcSh, targetSh, g, out),
-            Cons((d0, s0), Cons((d1, s1), Cons((d2, s2), Nil))) ->
-                if (s0 == d2 && s1 == 0 && s2 == 1) metalSumAxis(g.gpuBuf, out.gpuBuf, d0, d1, d2)
-                else dispatchMetalReduceNd(coal, srcSh, targetSh, g, out),
-            _ -> dispatchMetalReduceNd(coal, srcSh, targetSh, g, out),
-        }
+  if (out.numel == 0) ()
+  else if (g.numel == 0) metalFill(out.gpuBuf, floatToF32(0.0), out.numel)
+  else if (out.numel == 1) metalReduceAllToBuf(g.gpuBuf, out.gpuBuf, g.numel)
+  else {
+    let stList = broadcastStrides(targetSh, srcSh);
+    let coal = coalesceReduce1(srcSh, stList);
+    match coal {
+      Nil -> metalReduceAllToBuf(g.gpuBuf, out.gpuBuf, g.numel),
+      Cons((n, s0), Nil) ->
+        if (s0 == 0) metalReduceAllToBuf(g.gpuBuf, out.gpuBuf, n)
+        else if (s0 == 1) metalCopy(g.gpuBuf, out.gpuBuf, n)
+        else dispatchMetalReduceNd(coal, srcSh, targetSh, g, out),
+      Cons((d0, s0), Cons((d1, s1), Nil)) ->
+        if (s0 == 0 && s1 == 1) metalSumAxis(g.gpuBuf, out.gpuBuf, 1, d0, d1)
+        else if (s0 == 1 && s1 == 0) metalSumAxis(g.gpuBuf, out.gpuBuf, d0, d1, 1)
+        else dispatchMetalReduceNd(coal, srcSh, targetSh, g, out),
+      Cons((d0, s0), Cons((d1, s1), Cons((d2, s2), Nil))) ->
+        if (s0 == d2 && s1 == 0 && s2 == 1) metalSumAxis(g.gpuBuf, out.gpuBuf, d0, d1, d2)
+        else dispatchMetalReduceNd(coal, srcSh, targetSh, g, out),
+      _ -> dispatchMetalReduceNd(coal, srcSh, targetSh, g, out),
     }
+  }
 
 def unbroadcastRaw(g: Tensor, targetShape: List Int): Tensor =
-    if (shapeEq(g.shape, targetShape)) g
-    else {
-        let out = allocTensorOn(targetShape, g.device);
-        if (isCuda(g.device)) {
-            let nd = len(g.shape);
-            let shBuf = packI32List(g.shape);
-            let stBuf = packI32List(broadcastStrides(targetShape, g.shape));
-            cudaBcastReduceSum(devId(g.device), nd, g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
-        } else if (isMetal(g.device)) {
-            dispatchMetalBcastReduceSum(g.shape, targetShape, g, out)
-        } else {
-            dispatchCpuBcastReduceSum(g.shape, targetShape, g, out)
-        };
-        out
-    }
+  if (shapeEq(g.shape, targetShape)) g
+  else {
+    let out = allocTensorOn(targetShape, g.device);
+    if (isCuda(g.device)) {
+      let nd = len(g.shape);
+      let shBuf = packI32List(g.shape);
+      let stBuf = packI32List(broadcastStrides(targetShape, g.shape));
+      cudaBcastReduceSum(devId(g.device), nd, g.numel, out.numel, shBuf, stBuf, g.buf, out.buf)
+    } else if (isMetal(g.device)) {
+      dispatchMetalBcastReduceSum(g.shape, targetShape, g, out)
+    } else {
+      dispatchCpuBcastReduceSum(g.shape, targetShape, g, out)
+    };
+    out
+  }
 
 def rawBinop(op: Int, a: Tensor, b: Tensor): Tensor =
-    if (shapeEq(a.shape, b.shape)) {
-        let out = allocTensorOn(a.shape, a.device);
-        if (out.numel == 0) out
-        else {
-            if (isCuda(a.device)) cudaBinopSame(devId(a.device), op, a.buf, b.buf, out.buf, a.numel)
-            else if (isMetal(a.device)) metalBinopSame(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, a.numel)
-            else cpuBinopSame(op, a.buf, b.buf, out.buf, a.numel);
-            out
-        }
-    } else {
-        let outSh = broadcastShape(a.shape, b.shape);
-        let out = allocTensorOn(outSh, a.device);
-        if (out.numel == 0) out
-        else {
-            if (isCuda(a.device)) {
-                let shBuf = packI32List(outSh);
-                let saBuf = packI32List(broadcastStrides(a.shape, outSh));
-                let sbBuf = packI32List(broadcastStrides(b.shape, outSh));
-                cudaBcastBinop(devId(a.device), op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
-            } else if (isMetal(a.device)) {
-                dispatchMetalBcastBinop(op, outSh, a.shape, b.shape, a, b, out)
-            } else {
-                dispatchCpuBcastBinop(op, outSh, a.shape, b.shape, a, b, out)
-            };
-            out
-        }
-    }
-
-def rawScaleTensor(a: Tensor, s: Float): Tensor = {
+  if (shapeEq(a.shape, b.shape)) {
     let out = allocTensorOn(a.shape, a.device);
     if (out.numel == 0) out
     else {
-        if (isCuda(a.device)) cudaScale(devId(a.device), a.buf, floatToF32(s), out.buf, a.numel)
-        else if (isMetal(a.device)) metalScaleOrAxpy("k_scale", a.gpuBuf, out.gpuBuf, floatToF32(s), a.numel)
-        else cpuScale(a.buf, floatToF32(s), out.buf, a.numel);
-        out
+      if (isCuda(a.device)) cudaBinopSame(devId(a.device), op, a.buf, b.buf, out.buf, a.numel)
+      else if (isMetal(a.device)) metalBinopSame(op, a.gpuBuf, b.gpuBuf, out.gpuBuf, a.numel)
+      else cpuBinopSame(op, a.buf, b.buf, out.buf, a.numel);
+      out
     }
+  } else {
+    let outSh = broadcastShape(a.shape, b.shape);
+    let out = allocTensorOn(outSh, a.device);
+    if (out.numel == 0) out
+    else {
+      if (isCuda(a.device)) {
+        let shBuf = packI32List(outSh);
+        let saBuf = packI32List(broadcastStrides(a.shape, outSh));
+        let sbBuf = packI32List(broadcastStrides(b.shape, outSh));
+        cudaBcastBinop(devId(a.device), op, len(outSh), out.numel, shBuf, saBuf, sbBuf, a.buf, b.buf, out.buf)
+      } else if (isMetal(a.device)) {
+        dispatchMetalBcastBinop(op, outSh, a.shape, b.shape, a, b, out)
+      } else {
+        dispatchCpuBcastBinop(op, outSh, a.shape, b.shape, a, b, out)
+      };
+      out
+    }
+  }
+
+def rawScaleTensor(a: Tensor, s: Float): Tensor = {
+  let out = allocTensorOn(a.shape, a.device);
+  if (out.numel == 0) out
+  else {
+    if (isCuda(a.device)) cudaScale(devId(a.device), a.buf, floatToF32(s), out.buf, a.numel)
+    else if (isMetal(a.device)) metalScaleOrAxpy("k_scale", a.gpuBuf, out.gpuBuf, floatToF32(s), a.numel)
+    else cpuScale(a.buf, floatToF32(s), out.buf, a.numel);
+    out
+  }
 }
 
 def tryJitBin(op: Int, a: Tensor, b: Tensor, eager: (Tensor, Tensor) -> Tensor): Tensor =
-    if (!a.isSymbolic && !b.isSymbolic) eager(a, b)
-    else match (resolveJitTrace(a), resolveJitTrace(b)) {
-        (Some(trA), Some(trB)) ->
-            if (trA.id == trB.id && a.irId >= 0 && b.irId >= 0 && shapeEq(a.shape, b.shape)) {
-                jitRecordNode(trA, IrBin(op, a.irId, b.irId), a.shape, a.device)
-            } else {
-                eager(materializeSymbolic(a), materializeSymbolic(b))
-            },
-        _ -> eager(materializeSymbolic(a), materializeSymbolic(b)),
-    }
+  if (!a.isSymbolic && !b.isSymbolic) eager(a, b)
+  else match (resolveJitTrace(a), resolveJitTrace(b)) {
+    (Some(trA), Some(trB)) ->
+      if (trA.id == trB.id && a.irId >= 0 && b.irId >= 0 && shapeEq(a.shape, b.shape)) {
+        jitRecordNode(trA, IrBin(op, a.irId, b.irId), a.shape, a.device)
+      } else {
+        eager(materializeSymbolic(a), materializeSymbolic(b))
+      },
+    _ -> eager(materializeSymbolic(a), materializeSymbolic(b)),
+  }
 
 def tryJitUnary(x: Tensor, mkOp: JitTrace -> IrOp, eager: Tensor -> Tensor): Tensor =
-    if (!x.isSymbolic) eager(x)
-    else match resolveJitTrace(x) {
-        Some(tr) ->
-            if (x.irId >= 0) jitRecordNode(tr, mkOp(tr), x.shape, x.device)
-            else eager(materializeSymbolic(x)),
-        None -> eager(materializeSymbolic(x)),
-    }
+  if (!x.isSymbolic) eager(x)
+  else match resolveJitTrace(x) {
+    Some(tr) ->
+      if (x.irId >= 0) jitRecordNode(tr, mkOp(tr), x.shape, x.device)
+      else eager(materializeSymbolic(x)),
+    None -> eager(materializeSymbolic(x)),
+  }
 
 // ============================================================================
 // Broadcasting Arithmetic (`+`, `-`, `*`, `/`, `-x`) & Scalar Ops
 // ============================================================================
 
 pub def add(a0: Tensor, b0: Tensor): Tensor =
-    tryJitBin(0, a0, b0, (a: Tensor, b: Tensor) -> {
-        let out = rawBinop(0, a, b);
-        let tpOpt = findActiveTape([a, b]);
-        let needA = tapeNeedsGrad(tpOpt, a);
-        let needB = tapeNeedsGrad(tpOpt, b);
-        let aSh = a.shape; let bSh = b.shape;
-        customVjp([a, b], out, (g: Tensor) -> [
-            if (needA) unbroadcastRaw(g, aSh) else g,
-            if (needB) unbroadcastRaw(g, bSh) else g,
-        ])
-    })
+  tryJitBin(0, a0, b0, (a: Tensor, b: Tensor) -> {
+    let out = rawBinop(0, a, b);
+    let tpOpt = findActiveTape([a, b]);
+    let needA = tapeNeedsGrad(tpOpt, a);
+    let needB = tapeNeedsGrad(tpOpt, b);
+    let aSh = a.shape; let bSh = b.shape;
+    customVjp([a, b], out, (g: Tensor) -> [
+      if (needA) unbroadcastRaw(g, aSh) else g,
+      if (needB) unbroadcastRaw(g, bSh) else g,
+    ])
+  })
 
 pub def sub(a0: Tensor, b0: Tensor): Tensor =
-    tryJitBin(1, a0, b0, (a: Tensor, b: Tensor) -> {
-        let out = rawBinop(1, a, b);
-        let tpOpt = findActiveTape([a, b]);
-        let needA = tapeNeedsGrad(tpOpt, a);
-        let needB = tapeNeedsGrad(tpOpt, b);
-        let aSh = a.shape; let bSh = b.shape;
-        customVjp([a, b], out, (g: Tensor) -> [
-            if (needA) unbroadcastRaw(g, aSh) else g,
-            if (needB) unbroadcastRaw(rawScaleTensor(g, -1.0), bSh) else g,
-        ])
-    })
+  tryJitBin(1, a0, b0, (a: Tensor, b: Tensor) -> {
+    let out = rawBinop(1, a, b);
+    let tpOpt = findActiveTape([a, b]);
+    let needA = tapeNeedsGrad(tpOpt, a);
+    let needB = tapeNeedsGrad(tpOpt, b);
+    let aSh = a.shape; let bSh = b.shape;
+    customVjp([a, b], out, (g: Tensor) -> [
+      if (needA) unbroadcastRaw(g, aSh) else g,
+      if (needB) unbroadcastRaw(rawScaleTensor(g, -1.0), bSh) else g,
+    ])
+  })
 
 pub def mul(a0: Tensor, b0: Tensor): Tensor =
-    tryJitBin(2, a0, b0, (a: Tensor, b: Tensor) -> {
-        let out = rawBinop(2, a, b);
-        let ad = detach(a); let bd = detach(b);
-        let aVer = @a.version; let bVer = @b.version;
-        let tpOpt = findActiveTape([a, b]);
-        let needA = tapeNeedsGrad(tpOpt, a);
-        let needB = tapeNeedsGrad(tpOpt, b);
-        customVjp([a, b], out, (g: Tensor) -> {
-            if (needB) checkSavedVersion(tpOpt, ad, aVer, "mul") else ();
-            if (needA) checkSavedVersion(tpOpt, bd, bVer, "mul") else ();
-            let ga = if (needA) unbroadcastRaw(rawBinop(2, g, bd), ad.shape) else g;
-            let gb = if (needB) unbroadcastRaw(rawBinop(2, g, ad), bd.shape) else g;
-            [ga, gb]
-        })
+  tryJitBin(2, a0, b0, (a: Tensor, b: Tensor) -> {
+    let out = rawBinop(2, a, b);
+    let ad = detach(a); let bd = detach(b);
+    let aVer = @a.version; let bVer = @b.version;
+    let tpOpt = findActiveTape([a, b]);
+    let needA = tapeNeedsGrad(tpOpt, a);
+    let needB = tapeNeedsGrad(tpOpt, b);
+    customVjp([a, b], out, (g: Tensor) -> {
+      if (needB) checkSavedVersion(tpOpt, ad, aVer, "mul") else ();
+      if (needA) checkSavedVersion(tpOpt, bd, bVer, "mul") else ();
+      let ga = if (needA) unbroadcastRaw(rawBinop(2, g, bd), ad.shape) else g;
+      let gb = if (needB) unbroadcastRaw(rawBinop(2, g, ad), bd.shape) else g;
+      [ga, gb]
     })
+  })
 
 pub def divT(a0: Tensor, b0: Tensor): Tensor =
-    tryJitBin(3, a0, b0, (a: Tensor, b: Tensor) -> {
-        let out = rawBinop(3, a, b);
-        let ad = detach(a); let bd = detach(b);
-        let aVer = @a.version; let bVer = @b.version;
-        let tpOpt = findActiveTape([a, b]);
-        let needA = tapeNeedsGrad(tpOpt, a);
-        let needB = tapeNeedsGrad(tpOpt, b);
-        customVjp([a, b], out, (g: Tensor) -> {
-            if (needB) checkSavedVersion(tpOpt, ad, aVer, "div") else ();
-            if (needA || needB) checkSavedVersion(tpOpt, bd, bVer, "div") else ();
-            let ga = if (needA) unbroadcastRaw(rawBinop(3, g, bd), ad.shape) else g;
-            let gb = if (needB) {
-                let b2 = rawBinop(2, bd, bd);
-                let gaRaw = rawBinop(3, rawBinop(2, g, ad), b2);
-                let gbNeg = rawScaleTensor(gaRaw, -1.0);
-                unbroadcastRaw(gbNeg, bd.shape)
-            } else g;
-            [ga, gb]
-        })
+  tryJitBin(3, a0, b0, (a: Tensor, b: Tensor) -> {
+    let out = rawBinop(3, a, b);
+    let ad = detach(a); let bd = detach(b);
+    let aVer = @a.version; let bVer = @b.version;
+    let tpOpt = findActiveTape([a, b]);
+    let needA = tapeNeedsGrad(tpOpt, a);
+    let needB = tapeNeedsGrad(tpOpt, b);
+    customVjp([a, b], out, (g: Tensor) -> {
+      if (needB) checkSavedVersion(tpOpt, ad, aVer, "div") else ();
+      if (needA || needB) checkSavedVersion(tpOpt, bd, bVer, "div") else ();
+      let ga = if (needA) unbroadcastRaw(rawBinop(3, g, bd), ad.shape) else g;
+      let gb = if (needB) {
+        let b2 = rawBinop(2, bd, bd);
+        let gaRaw = rawBinop(3, rawBinop(2, g, ad), b2);
+        let gbNeg = rawScaleTensor(gaRaw, -1.0);
+        unbroadcastRaw(gbNeg, bd.shape)
+      } else g;
+      [ga, gb]
     })
+  })
 
 pub def scale(a0: Tensor, s: Float): Tensor =
-    tryJitUnary(a0, (tr: JitTrace) -> IrScale(a0.irId, jitPushScalar(tr, s)), (a: Tensor) -> {
-        let out = rawScaleTensor(a, s);
-        customVjp([a], out, (g: Tensor) -> [rawScaleTensor(g, s)])
-    })
+  tryJitUnary(a0, (tr: JitTrace) -> IrScale(a0.irId, jitPushScalar(tr, s)), (a: Tensor) -> {
+    let out = rawScaleTensor(a, s);
+    customVjp([a], out, (g: Tensor) -> [rawScaleTensor(g, s)])
+  })
 
 pub def addScalar(a0: Tensor, s: Float): Tensor =
-    tryJitUnary(a0, (tr: JitTrace) -> IrAddScalar(a0.irId, jitPushScalar(tr, s)), (a: Tensor) -> {
-        let out = allocTensorOn(a.shape, a.device);
-        if (isCuda(a.device)) cudaAddScalar(devId(a.device), a.buf, floatToF32(s), out.buf, a.numel)
-        else if (isMetal(a.device)) metalAddScalar(a.gpuBuf, out.gpuBuf, floatToF32(s), a.numel)
-        else cpuAddScalar(a.buf, floatToF32(s), out.buf, a.numel);
-        customVjp([a], out, (g: Tensor) -> [g])
-    })
+  tryJitUnary(a0, (tr: JitTrace) -> IrAddScalar(a0.irId, jitPushScalar(tr, s)), (a: Tensor) -> {
+    let out = allocTensorOn(a.shape, a.device);
+    if (isCuda(a.device)) cudaAddScalar(devId(a.device), a.buf, floatToF32(s), out.buf, a.numel)
+    else if (isMetal(a.device)) metalAddScalar(a.gpuBuf, out.gpuBuf, floatToF32(s), a.numel)
+    else cpuAddScalar(a.buf, floatToF32(s), out.buf, a.numel);
+    customVjp([a], out, (g: Tensor) -> [g])
+  })
 
 pub def powScalar(a0: Tensor, p: Float): Tensor =
-    tryJitUnary(a0, (tr: JitTrace) -> IrPowScalar(a0.irId, jitPushScalar(tr, p)), (a: Tensor) -> {
-        let out = allocTensorOn(a.shape, a.device);
-        if (isCuda(a.device)) cudaPowScalarFwd(devId(a.device), a.buf, floatToF32(p), out.buf, a.numel)
-        else if (isMetal(a.device)) metalPowScalarFwd(a.gpuBuf, out.gpuBuf, floatToF32(p), a.numel)
-        else cpuPowScalarFwd(a.buf, floatToF32(p), out.buf, a.numel);
-        let ad = detach(a);
-        customVjp([a], out, (g: Tensor) -> {
-            let ga = allocTensorOn(ad.shape, g.device);
-            if (isCuda(g.device)) cudaPowScalarBwd(devId(g.device), ad.buf, g.buf, floatToF32(p), ga.buf, ad.numel)
-            else if (isMetal(g.device)) metalPowScalarBwd(ad.gpuBuf, g.gpuBuf, ga.gpuBuf, floatToF32(p), ad.numel)
-            else cpuPowScalarBwd(ad.buf, g.buf, floatToF32(p), ga.buf, ad.numel);
-            [ga]
-        })
+  tryJitUnary(a0, (tr: JitTrace) -> IrPowScalar(a0.irId, jitPushScalar(tr, p)), (a: Tensor) -> {
+    let out = allocTensorOn(a.shape, a.device);
+    if (isCuda(a.device)) cudaPowScalarFwd(devId(a.device), a.buf, floatToF32(p), out.buf, a.numel)
+    else if (isMetal(a.device)) metalPowScalarFwd(a.gpuBuf, out.gpuBuf, floatToF32(p), a.numel)
+    else cpuPowScalarFwd(a.buf, floatToF32(p), out.buf, a.numel);
+    let ad = detach(a);
+    customVjp([a], out, (g: Tensor) -> {
+      let ga = allocTensorOn(ad.shape, g.device);
+      if (isCuda(g.device)) cudaPowScalarBwd(devId(g.device), ad.buf, g.buf, floatToF32(p), ga.buf, ad.numel)
+      else if (isMetal(g.device)) metalPowScalarBwd(ad.gpuBuf, g.gpuBuf, ga.gpuBuf, floatToF32(p), ad.numel)
+      else cpuPowScalarBwd(ad.buf, g.buf, floatToF32(p), ga.buf, ad.numel);
+      [ga]
     })
+  })
 
 pub def clamp(a0: Tensor, lo: Float, hi: Float): Tensor =
-    tryJitUnary(a0, (tr: JitTrace) -> {
-        let lsi = jitPushScalar(tr, lo);
-        let hsi = jitPushScalar(tr, hi);
-        IrClamp(a0.irId, lsi, hsi)
-    }, (a: Tensor) -> {
-        let out = allocTensorOn(a.shape, a.device);
-        if (isCuda(a.device)) cudaClampFwd(devId(a.device), a.buf, floatToF32(lo), floatToF32(hi), out.buf, a.numel)
-        else if (isMetal(a.device)) metalClampFwd(a.gpuBuf, out.gpuBuf, floatToF32(lo), floatToF32(hi), a.numel)
-        else cpuClampFwd(a.buf, floatToF32(lo), floatToF32(hi), out.buf, a.numel);
-        let ad = detach(a);
-        customVjp([a], out, (g: Tensor) -> {
-            let ga = allocTensorOn(ad.shape, g.device);
-            if (isCuda(g.device)) cudaClampBwd(devId(g.device), ad.buf, g.buf, floatToF32(lo), floatToF32(hi), ga.buf, ad.numel)
-            else if (isMetal(g.device)) metalClampBwd(ad.gpuBuf, g.gpuBuf, ga.gpuBuf, floatToF32(lo), floatToF32(hi), ad.numel)
-            else cpuClampBwd(ad.buf, g.buf, floatToF32(lo), floatToF32(hi), ga.buf, ad.numel);
-            [ga]
-        })
+  tryJitUnary(a0, (tr: JitTrace) -> {
+    let lsi = jitPushScalar(tr, lo);
+    let hsi = jitPushScalar(tr, hi);
+    IrClamp(a0.irId, lsi, hsi)
+  }, (a: Tensor) -> {
+    let out = allocTensorOn(a.shape, a.device);
+    if (isCuda(a.device)) cudaClampFwd(devId(a.device), a.buf, floatToF32(lo), floatToF32(hi), out.buf, a.numel)
+    else if (isMetal(a.device)) metalClampFwd(a.gpuBuf, out.gpuBuf, floatToF32(lo), floatToF32(hi), a.numel)
+    else cpuClampFwd(a.buf, floatToF32(lo), floatToF32(hi), out.buf, a.numel);
+    let ad = detach(a);
+    customVjp([a], out, (g: Tensor) -> {
+      let ga = allocTensorOn(ad.shape, g.device);
+      if (isCuda(g.device)) cudaClampBwd(devId(g.device), ad.buf, g.buf, floatToF32(lo), floatToF32(hi), ga.buf, ad.numel)
+      else if (isMetal(g.device)) metalClampBwd(ad.gpuBuf, g.gpuBuf, ga.gpuBuf, floatToF32(lo), floatToF32(hi), ad.numel)
+      else cpuClampBwd(ad.buf, g.buf, floatToF32(lo), floatToF32(hi), ga.buf, ad.numel);
+      [ga]
     })
+  })
 
 pub def leakyRelu(a0: Tensor, slope: Float): Tensor =
-    tryJitUnary(a0, (tr: JitTrace) -> IrLeakyRelu(a0.irId, jitPushScalar(tr, slope)), (a: Tensor) -> {
-        let out = allocTensorOn(a.shape, a.device);
-        if (isCuda(a.device)) cudaLeakyReluFwd(devId(a.device), a.buf, floatToF32(slope), out.buf, a.numel)
-        else if (isMetal(a.device)) metalLeakyReluFwd(a.gpuBuf, out.gpuBuf, floatToF32(slope), a.numel)
-        else cpuLeakyReluFwd(a.buf, floatToF32(slope), out.buf, a.numel);
-        let ad = detach(a);
-        customVjp([a], out, (g: Tensor) -> {
-            let ga = allocTensorOn(ad.shape, g.device);
-            if (isCuda(g.device)) cudaLeakyReluBwd(devId(g.device), ad.buf, g.buf, floatToF32(slope), ga.buf, ad.numel)
-            else if (isMetal(g.device)) metalLeakyReluBwd(ad.gpuBuf, g.gpuBuf, ga.gpuBuf, floatToF32(slope), ad.numel)
-            else cpuLeakyReluBwd(ad.buf, g.buf, floatToF32(slope), ga.buf, ad.numel);
-            [ga]
-        })
+  tryJitUnary(a0, (tr: JitTrace) -> IrLeakyRelu(a0.irId, jitPushScalar(tr, slope)), (a: Tensor) -> {
+    let out = allocTensorOn(a.shape, a.device);
+    if (isCuda(a.device)) cudaLeakyReluFwd(devId(a.device), a.buf, floatToF32(slope), out.buf, a.numel)
+    else if (isMetal(a.device)) metalLeakyReluFwd(a.gpuBuf, out.gpuBuf, floatToF32(slope), a.numel)
+    else cpuLeakyReluFwd(a.buf, floatToF32(slope), out.buf, a.numel);
+    let ad = detach(a);
+    customVjp([a], out, (g: Tensor) -> {
+      let ga = allocTensorOn(ad.shape, g.device);
+      if (isCuda(g.device)) cudaLeakyReluBwd(devId(g.device), ad.buf, g.buf, floatToF32(slope), ga.buf, ad.numel)
+      else if (isMetal(g.device)) metalLeakyReluBwd(ad.gpuBuf, g.gpuBuf, ga.gpuBuf, floatToF32(slope), ad.numel)
+      else cpuLeakyReluBwd(ad.buf, g.buf, floatToF32(slope), ga.buf, ad.numel);
+      [ga]
     })
+  })
 
 pub def negT(a: Tensor): Tensor = scale(a, -1.0)
 
@@ -550,34 +550,34 @@ instance Neg Tensor { def neg(a) = negT(a) }
 // ============================================================================
 
 def unaryOp(op: Int, x0: Tensor): Tensor =
-    tryJitUnary(x0, (_: JitTrace) -> IrUnary(op, x0.irId), (x: Tensor) -> {
-        let out = allocTensorOn(x.shape, x.device);
-        let useCuda = isCuda(x.device);
-        let useMetal = isMetal(x.device);
-        if (useCuda) {
-            cudaUnaryFwd(devId(x.device), op, x.buf, out.buf, x.numel)
-        } else if (useMetal) {
-            metalUnaryFwd(op, x.gpuBuf, out.gpuBuf, x.numel)
-        } else {
-            cpuUnaryFwd(op, x.buf, out.buf, x.numel)
-        };
-        let xd = detach(x); let yd = detach(out);
-        let xVer = cellGet(x.version); let yVer = cellGet(out.version);
-        let tpOpt = resolveTape(x);
-        customVjp([x], out, (g: Tensor) -> {
-            checkSavedVersion(tpOpt, xd, xVer, "unaryOp");
-            checkSavedVersion(tpOpt, yd, yVer, "unaryOp");
-            let gx = allocTensorOn(xd.shape, g.device);
-            if (useCuda) {
-                cudaUnaryBwd(devId(g.device), op, xd.buf, yd.buf, g.buf, gx.buf, xd.numel)
-            } else if (useMetal) {
-                metalUnaryBwd(op, xd.gpuBuf, yd.gpuBuf, g.gpuBuf, gx.gpuBuf, xd.numel)
-            } else {
-                cpuUnaryBwd(op, xd.buf, yd.buf, g.buf, gx.buf, xd.numel)
-            };
-            [gx]
-        })
+  tryJitUnary(x0, (_: JitTrace) -> IrUnary(op, x0.irId), (x: Tensor) -> {
+    let out = allocTensorOn(x.shape, x.device);
+    let useCuda = isCuda(x.device);
+    let useMetal = isMetal(x.device);
+    if (useCuda) {
+      cudaUnaryFwd(devId(x.device), op, x.buf, out.buf, x.numel)
+    } else if (useMetal) {
+      metalUnaryFwd(op, x.gpuBuf, out.gpuBuf, x.numel)
+    } else {
+      cpuUnaryFwd(op, x.buf, out.buf, x.numel)
+    };
+    let xd = detach(x); let yd = detach(out);
+    let xVer = cellGet(x.version); let yVer = cellGet(out.version);
+    let tpOpt = resolveTape(x);
+    customVjp([x], out, (g: Tensor) -> {
+      checkSavedVersion(tpOpt, xd, xVer, "unaryOp");
+      checkSavedVersion(tpOpt, yd, yVer, "unaryOp");
+      let gx = allocTensorOn(xd.shape, g.device);
+      if (useCuda) {
+        cudaUnaryBwd(devId(g.device), op, xd.buf, yd.buf, g.buf, gx.buf, xd.numel)
+      } else if (useMetal) {
+        metalUnaryBwd(op, xd.gpuBuf, yd.gpuBuf, g.gpuBuf, gx.gpuBuf, xd.numel)
+      } else {
+        cpuUnaryBwd(op, xd.buf, yd.buf, g.buf, gx.buf, xd.numel)
+      };
+      [gx]
     })
+  })
 
 pub def exp(x: Tensor): Tensor = unaryOp(0, x)
 pub def log(x: Tensor): Tensor = unaryOp(1, x)
@@ -592,244 +592,244 @@ pub def silu(x: Tensor): Tensor = unaryOp(9, x)
 pub def gelu(x: Tensor): Tensor = unaryOp(10, x)
 pub def relu(x: Tensor): Tensor = unaryOp(11, x)
 pub def softplus(x0: Tensor): Tensor =
-    if (x0.isSymbolic && x0.irId >= 0) {
-        add(relu(x0), log(addScalar(exp(negT(abs(x0))), 1.0)))
-    } else {
-        let x = materializeSymbolic(x0);
-        let xd = detach(x);
-        let xVer = cellGet(x.version);
-        let out = add(relu(xd), log(addScalar(exp(negT(abs(xd))), 1.0)));
-        let tpOpt = resolveTape(x);
-        customVjp([x], out, (g: Tensor) -> {
-            checkSavedVersion(tpOpt, xd, xVer, "softplus");
-            [rawBinop(2, g, sigmoid(xd))]
-        })
-    }
+  if (x0.isSymbolic && x0.irId >= 0) {
+    add(relu(x0), log(addScalar(exp(negT(abs(x0))), 1.0)))
+  } else {
+    let x = materializeSymbolic(x0);
+    let xd = detach(x);
+    let xVer = cellGet(x.version);
+    let out = add(relu(xd), log(addScalar(exp(negT(abs(xd))), 1.0)));
+    let tpOpt = resolveTape(x);
+    customVjp([x], out, (g: Tensor) -> {
+      checkSavedVersion(tpOpt, xd, xVer, "softplus");
+      [rawBinop(2, g, sigmoid(xd))]
+    })
+  }
 
 // ============================================================================
 // Linear Algebra (Vendor BLAS SGEMM / BGEMM)
 // ============================================================================
 
 verified def replaceLastDim(sh: List Int, newLast: Int): List Int = match sh {
-    Nil -> [newLast],
-    Cons(_, Nil) -> [newLast],
-    Cons(h, r) -> Cons(h, replaceLastDim(r, newLast)),
+  Nil -> [newLast],
+  Cons(_, Nil) -> [newLast],
+  Cons(h, r) -> Cons(h, replaceLastDim(r, newLast)),
 }
 
 pub verified def checkPositiveDim(d: Int): Bool
-    ensures r -> (r <==> d > 0)
+  ensures r -> (r <==> d > 0)
 = d > 0
 
 pub verified def safeDivRows(numel: Int, denom: Int): Int
-    ensures r -> (denom <= 0 ==> r == 0) && (denom > 0 ==> r == numel / denom)
+  ensures r -> (denom <= 0 ==> r == 0) && (denom > 0 ==> r == numel / denom)
 = if (denom > 0) numel / denom else 0
 
 def requireDivRows(opName: String, numel: Int, denom: Int): Int =
-    if (denom <= 0) {
-        printLn("[tensor.ops] FATAL: " + opName + " requires positive inner/reduction dimension, got " + intToStr(denom));
-        sys.proc.exit(1);
-        0
-    } else safeDivRows(numel, denom)
+  if (denom <= 0) {
+    printLn("[tensor.ops] FATAL: " + opName + " requires positive inner/reduction dimension, got " + intToStr(denom));
+    sys.proc.exit(1);
+    0
+  } else safeDivRows(numel, denom)
 
 def dispatchSgemmBeta(ta: Bool, tb: Bool, m: Int, n: Int, k: Int, beta: Float, a: Tensor, b: Tensor, out: Tensor): Void =
-    if (isCuda(a.device)) cudaSgemm(devId(a.device), ta, tb, m, n, k, floatToF32(1.0), a.buf, b.buf, floatToF32(beta), out.buf)
-    else if (isMetal(a.device)) metalSgemm(ta, tb, m, n, k, 1.0, a.gpuBuf, b.gpuBuf, beta, out.gpuBuf)
-    else sgemmCpu(ta, tb, m, n, k, floatToF32(1.0), a.buf, b.buf, floatToF32(beta), out.buf)
+  if (isCuda(a.device)) cudaSgemm(devId(a.device), ta, tb, m, n, k, floatToF32(1.0), a.buf, b.buf, floatToF32(beta), out.buf)
+  else if (isMetal(a.device)) metalSgemm(ta, tb, m, n, k, 1.0, a.gpuBuf, b.gpuBuf, beta, out.gpuBuf)
+  else sgemmCpu(ta, tb, m, n, k, floatToF32(1.0), a.buf, b.buf, floatToF32(beta), out.buf)
 
 def dispatchSgemm(ta: Bool, tb: Bool, m: Int, n: Int, k: Int, a: Tensor, b: Tensor, out: Tensor): Void =
-    dispatchSgemmBeta(ta, tb, m, n, k, 0.0, a, b, out)
+  dispatchSgemmBeta(ta, tb, m, n, k, 0.0, a, b, out)
 
 def dispatchBgemm(batch: Int, ta: Bool, tb: Bool, m: Int, n: Int, k: Int, a: Tensor, b: Tensor, out: Tensor): Void =
-    if (isCuda(a.device)) cudaBgemm(devId(a.device), batch, ta, tb, m, n, k, floatToF32(1.0), a.buf, b.buf, floatToF32(0.0), out.buf)
-    else if (isMetal(a.device)) metalBgemm(batch, ta, tb, m, n, k, 1.0, a.gpuBuf, b.gpuBuf, 0.0, out.gpuBuf)
-    else bgemmCpu(batch, ta, tb, m, n, k, floatToF32(1.0), a.buf, b.buf, floatToF32(0.0), out.buf)
+  if (isCuda(a.device)) cudaBgemm(devId(a.device), batch, ta, tb, m, n, k, floatToF32(1.0), a.buf, b.buf, floatToF32(0.0), out.buf)
+  else if (isMetal(a.device)) metalBgemm(batch, ta, tb, m, n, k, 1.0, a.gpuBuf, b.gpuBuf, 0.0, out.gpuBuf)
+  else bgemmCpu(batch, ta, tb, m, n, k, floatToF32(1.0), a.buf, b.buf, floatToF32(0.0), out.buf)
 
 pub def matmul(a0: Tensor, b0: Tensor): Tensor = {
-    let a = materializeSymbolic(a0);
-    let b = materializeSymbolic(b0);
-    let m = dimAt(a.shape, 0);
-    let k = dimAt(a.shape, 1);
-    let n = dimAt(b.shape, 1);
-    let out = allocTensorOn([m, n], a.device);
-    dispatchSgemm(false, false, m, n, k, a, b, out);
-    let ad = detach(a);
-    let bd = detach(b);
-    let tpOpt = findActiveTape([a, b]);
-    let needA = tapeNeedsGrad(tpOpt, a);
-    let needB = tapeNeedsGrad(tpOpt, b);
-    customVjp([a, b], out, (g: Tensor) -> {
-        let ga = if (needA) {
-            let t = allocTensorOn([m, k], g.device);
-            dispatchSgemm(false, true, m, k, n, g, bd, t);
-            t
-        } else g;
-        let gb = if (needB) {
-            let t = allocTensorOn([k, n], g.device);
-            dispatchSgemm(true, false, k, n, m, ad, g, t);
-            t
-        } else g;
-        [ga, gb]
-    })
+  let a = materializeSymbolic(a0);
+  let b = materializeSymbolic(b0);
+  let m = dimAt(a.shape, 0);
+  let k = dimAt(a.shape, 1);
+  let n = dimAt(b.shape, 1);
+  let out = allocTensorOn([m, n], a.device);
+  dispatchSgemm(false, false, m, n, k, a, b, out);
+  let ad = detach(a);
+  let bd = detach(b);
+  let tpOpt = findActiveTape([a, b]);
+  let needA = tapeNeedsGrad(tpOpt, a);
+  let needB = tapeNeedsGrad(tpOpt, b);
+  customVjp([a, b], out, (g: Tensor) -> {
+    let ga = if (needA) {
+      let t = allocTensorOn([m, k], g.device);
+      dispatchSgemm(false, true, m, k, n, g, bd, t);
+      t
+    } else g;
+    let gb = if (needB) {
+      let t = allocTensorOn([k, n], g.device);
+      dispatchSgemm(true, false, k, n, m, ad, g, t);
+      t
+    } else g;
+    [ga, gb]
+  })
 }
 
 def allocMaybeZeroOn(sh: List Int, dev: Device, needZero: Bool): Tensor =
-    if (needZero) zerosOn(sh, dev) else allocTensorOn(sh, dev)
+  if (needZero) zerosOn(sh, dev) else allocTensorOn(sh, dev)
 
 pub def matmulNT(x0: Tensor, w0: Tensor): Tensor = {
-    let x = materializeSymbolic(x0);
-    let w = materializeSymbolic(w0);
-    let outDim = dimAt(w.shape, 0);
-    let inDim = dimAt(w.shape, 1);
-    let rows = requireDivRows("matmulNT", x.numel, inDim);
-    let partial = rows * inDim < x.numel;
-    let outShape = replaceLastDim(x.shape, outDim);
-    let outPartial = partial || rows * outDim < shapeProd(outShape);
-    let out = allocMaybeZeroOn(outShape, x.device, outPartial);
-    dispatchSgemm(false, true, rows, outDim, inDim, x, w, out);
-    let xd = detach(x);
-    let wd = detach(w);
-    let tpOpt = findActiveTape([x, w]);
-    let needX = tapeNeedsGrad(tpOpt, x);
-    let needW = tapeNeedsGrad(tpOpt, w);
-    customVjp([x, w], out, (g: Tensor) -> {
-        let gx = if (needX) {
-            let t = allocMaybeZeroOn(xd.shape, g.device, partial);
-            dispatchSgemm(false, false, rows, inDim, outDim, g, wd, t);
-            t
-        } else g;
-        let gw = if (needW) {
-            let t = allocTensorOn(wd.shape, g.device);
-            dispatchSgemm(true, false, outDim, inDim, rows, g, xd, t);
-            t
-        } else g;
-        [gx, gw]
-    })
+  let x = materializeSymbolic(x0);
+  let w = materializeSymbolic(w0);
+  let outDim = dimAt(w.shape, 0);
+  let inDim = dimAt(w.shape, 1);
+  let rows = requireDivRows("matmulNT", x.numel, inDim);
+  let partial = rows * inDim < x.numel;
+  let outShape = replaceLastDim(x.shape, outDim);
+  let outPartial = partial || rows * outDim < shapeProd(outShape);
+  let out = allocMaybeZeroOn(outShape, x.device, outPartial);
+  dispatchSgemm(false, true, rows, outDim, inDim, x, w, out);
+  let xd = detach(x);
+  let wd = detach(w);
+  let tpOpt = findActiveTape([x, w]);
+  let needX = tapeNeedsGrad(tpOpt, x);
+  let needW = tapeNeedsGrad(tpOpt, w);
+  customVjp([x, w], out, (g: Tensor) -> {
+    let gx = if (needX) {
+      let t = allocMaybeZeroOn(xd.shape, g.device, partial);
+      dispatchSgemm(false, false, rows, inDim, outDim, g, wd, t);
+      t
+    } else g;
+    let gw = if (needW) {
+      let t = allocTensorOn(wd.shape, g.device);
+      dispatchSgemm(true, false, outDim, inDim, rows, g, xd, t);
+      t
+    } else g;
+    [gx, gw]
+  })
 }
 
 def lastDimOf(sh: List Int): Int = match sh {
-    Nil -> -1,
-    Cons(d, Nil) -> d,
-    Cons(_, r) -> lastDimOf(r),
+  Nil -> -1,
+  Cons(d, Nil) -> d,
+  Cons(_, r) -> lastDimOf(r),
 }
 
 def checkedLeadingProdI32(opName: String, sh: List Int): Int = {
-    // Pass 1: validate all leading dims are non-negative and detect zero before multiplying.
-    let cur = cellNew(sh);
-    let hasZero = cellNew(false);
-    while (match cellGet(cur) { Nil -> false, Cons(_, Nil) -> false, _ -> true }) {
-        match cellGet(cur) {
-            Cons(d, r) -> {
-                if (d < 0) {
-                    printLn("[tensor.ops] FATAL: " + opName + " negative dimension in activation shape");
-                    sys.proc.exit(1)
-                } else if (d == 0) {
-                    cellSet(hasZero, true)
-                } else ();
-                cellSet(cur, r)
-            },
-            Nil -> (),
-        }
-    };
-    if (cellGet(hasZero)) 0
-    else {
-        let cur2 = cellNew(sh);
-        let acc = cellNew(intToI64(1));
-        while (match cellGet(cur2) { Nil -> false, Cons(_, Nil) -> false, _ -> true }) {
-            match cellGet(cur2) {
-                Cons(d, r) -> {
-                    let d64 = intToI64(d);
-                    let curAcc = cellGet(acc);
-                    if (curAcc > intToI64(2147483647) / d64) {
-                        printLn("[tensor.ops] FATAL: " + opName + " leading row count exceeds 32-bit BLAS range");
-                        sys.proc.exit(1)
-                    } else {
-                        cellSet(acc, curAcc * d64)
-                    };
-                    cellSet(cur2, r)
-                },
-                Nil -> (),
-            }
-        };
-        i64ToInt(cellGet(acc))
+  // Pass 1: validate all leading dims are non-negative and detect zero before multiplying.
+  let cur = cellNew(sh);
+  let hasZero = cellNew(false);
+  while (match cellGet(cur) { Nil -> false, Cons(_, Nil) -> false, _ -> true }) {
+    match cellGet(cur) {
+      Cons(d, r) -> {
+        if (d < 0) {
+          printLn("[tensor.ops] FATAL: " + opName + " negative dimension in activation shape");
+          sys.proc.exit(1)
+        } else if (d == 0) {
+          cellSet(hasZero, true)
+        } else ();
+        cellSet(cur, r)
+      },
+      Nil -> (),
     }
+  };
+  if (cellGet(hasZero)) 0
+  else {
+    let cur2 = cellNew(sh);
+    let acc = cellNew(intToI64(1));
+    while (match cellGet(cur2) { Nil -> false, Cons(_, Nil) -> false, _ -> true }) {
+      match cellGet(cur2) {
+        Cons(d, r) -> {
+          let d64 = intToI64(d);
+          let curAcc = cellGet(acc);
+          if (curAcc > intToI64(2147483647) / d64) {
+            printLn("[tensor.ops] FATAL: " + opName + " leading row count exceeds 32-bit BLAS range");
+            sys.proc.exit(1)
+          } else {
+            cellSet(acc, curAcc * d64)
+          };
+          cellSet(cur2, r)
+        },
+        Nil -> (),
+      }
+    };
+    i64ToInt(cellGet(acc))
+  }
 }
 
 def validateLowpMatmulNT(opName: String, x: Tensor, wShape: List Int, wDev: Device): (Int, Int, Int, List Int) = {
-    if (x.device != wDev) {
-        printLn("[tensor.ops] FATAL: " + opName + " device mismatch between activation and weight");
-        sys.proc.exit(1)
-    } else ();
-    if (len(wShape) != 2) {
-        printLn("[tensor.ops] FATAL: " + opName + " requires 2D weight [outDim, inDim]");
-        sys.proc.exit(1)
-    } else ();
-    if (len(x.shape) < 1) {
-        printLn("[tensor.ops] FATAL: " + opName + " requires activation with rank >= 1");
-        sys.proc.exit(1)
-    } else ();
-    let outDim = dimAt(wShape, 0);
-    let inDim = dimAt(wShape, 1);
-    let xLast = lastDimOf(x.shape);
-    if (outDim < 0 || inDim < 0 || xLast != inDim) {
-        printLn("[tensor.ops] FATAL: " + opName + " incompatible inner dimensions (x last dim=" + intToStr(xLast) + ", weight inDim=" + intToStr(inDim) + ")");
-        sys.proc.exit(1)
-    } else ();
-    if (outDim > 2147483647 || inDim > 2147483647) {
-        printLn("[tensor.ops] FATAL: " + opName + " weight dimensions out of 32-bit BLAS range");
-        sys.proc.exit(1)
-    } else ();
-    let rows = checkedLeadingProdI32(opName, x.shape);
-    if (rows > 0 && outDim > 0 && intToI64(rows) > intToI64(2305843009213693951) / intToI64(outDim)) {
-        printLn("[tensor.ops] FATAL: " + opName + " output byte size overflows Int64");
-        sys.proc.exit(1)
-    } else ();
-    (rows, outDim, inDim, replaceLastDim(x.shape, outDim))
+  if (x.device != wDev) {
+    printLn("[tensor.ops] FATAL: " + opName + " device mismatch between activation and weight");
+    sys.proc.exit(1)
+  } else ();
+  if (len(wShape) != 2) {
+    printLn("[tensor.ops] FATAL: " + opName + " requires 2D weight [outDim, inDim]");
+    sys.proc.exit(1)
+  } else ();
+  if (len(x.shape) < 1) {
+    printLn("[tensor.ops] FATAL: " + opName + " requires activation with rank >= 1");
+    sys.proc.exit(1)
+  } else ();
+  let outDim = dimAt(wShape, 0);
+  let inDim = dimAt(wShape, 1);
+  let xLast = lastDimOf(x.shape);
+  if (outDim < 0 || inDim < 0 || xLast != inDim) {
+    printLn("[tensor.ops] FATAL: " + opName + " incompatible inner dimensions (x last dim=" + intToStr(xLast) + ", weight inDim=" + intToStr(inDim) + ")");
+    sys.proc.exit(1)
+  } else ();
+  if (outDim > 2147483647 || inDim > 2147483647) {
+    printLn("[tensor.ops] FATAL: " + opName + " weight dimensions out of 32-bit BLAS range");
+    sys.proc.exit(1)
+  } else ();
+  let rows = checkedLeadingProdI32(opName, x.shape);
+  if (rows > 0 && outDim > 0 && intToI64(rows) > intToI64(2305843009213693951) / intToI64(outDim)) {
+    printLn("[tensor.ops] FATAL: " + opName + " output byte size overflows Int64");
+    sys.proc.exit(1)
+  } else ();
+  (rows, outDim, inDim, replaceLastDim(x.shape, outDim))
 }
 
 def validateLowpGrad(opName: String, g: Tensor, expectedShape: List Int, expectedDev: Device): Void =
-    if (g.device != expectedDev || !shapeEq(g.shape, expectedShape)) {
-        printLn("[tensor.ops] FATAL: " + opName + " backward gradient shape or device mismatch");
-        sys.proc.exit(1)
-    } else ()
+  if (g.device != expectedDev || !shapeEq(g.shape, expectedShape)) {
+    printLn("[tensor.ops] FATAL: " + opName + " backward gradient shape or device mismatch");
+    sys.proc.exit(1)
+  } else ()
 
 /// Matrix multiply `x @ w^T` using a read-only `Bf16Weight` (`[outDim, inDim]`).
 /// On CUDA SM80+, converts activations `x` to BF16 in a reusable scratch buffer and runs native
 /// `CUDA_R_16BF` × `CUDA_R_16BF` → `CUDA_R_32F` Tensor Core GEMM; falls back safely on CPU/Metal/pre-Ampere.
 pub def matmulNTBf16(x0: Tensor, w: Bf16Weight): Tensor = {
-    let x = materializeSymbolic(x0);
-    let (rows, outDim, inDim, outShape) = validateLowpMatmulNT("matmulNTBf16", x, w.shape, w.device);
-    let out = if (inDim == 0) zerosOn(outShape, x.device)
-              else {
-                  let o = allocTensorOn(outShape, x.device);
-                  if (rows > 0 && outDim > 0) {
-                      if (isCuda(x.device)) {
-                          cudaGemmNTBf16(devId(x.device), rows, outDim, inDim, x.buf, w.buf, o.buf)
-                      } else {
-                          let wF32 = bf16WeightToTensor(w);
-                          dispatchSgemm(false, true, rows, outDim, inDim, x, wF32, o)
-                      }
-                  } else ();
-                  o
-              };
-    let xShape = x.shape;
-    let wDev = w.device;
-    customVjp([x], out, (g: Tensor) -> {
-        validateLowpGrad("matmulNTBf16", g, outShape, wDev);
-        let gx = if (outDim == 0) zerosOn(xShape, g.device)
-                 else {
-                     let go = allocTensorOn(xShape, g.device);
-                     if (rows > 0 && inDim > 0) {
-                         if (isCuda(g.device)) {
-                             cudaGemmNNBf16(devId(g.device), rows, inDim, outDim, g.buf, w.buf, go.buf)
-                         } else {
-                             let wF32 = bf16WeightToTensor(w);
-                             dispatchSgemm(false, false, rows, inDim, outDim, g, wF32, go)
-                         }
-                     } else ();
-                     go
-                 };
-        [gx]
-    })
+  let x = materializeSymbolic(x0);
+  let (rows, outDim, inDim, outShape) = validateLowpMatmulNT("matmulNTBf16", x, w.shape, w.device);
+  let out = if (inDim == 0) zerosOn(outShape, x.device)
+    else {
+      let o = allocTensorOn(outShape, x.device);
+      if (rows > 0 && outDim > 0) {
+        if (isCuda(x.device)) {
+          cudaGemmNTBf16(devId(x.device), rows, outDim, inDim, x.buf, w.buf, o.buf)
+        } else {
+          let wF32 = bf16WeightToTensor(w);
+          dispatchSgemm(false, true, rows, outDim, inDim, x, wF32, o)
+        }
+      } else ();
+      o
+    };
+  let xShape = x.shape;
+  let wDev = w.device;
+  customVjp([x], out, (g: Tensor) -> {
+    validateLowpGrad("matmulNTBf16", g, outShape, wDev);
+    let gx = if (outDim == 0) zerosOn(xShape, g.device)
+      else {
+        let go = allocTensorOn(xShape, g.device);
+        if (rows > 0 && inDim > 0) {
+          if (isCuda(g.device)) {
+            cudaGemmNNBf16(devId(g.device), rows, inDim, outDim, g.buf, w.buf, go.buf)
+          } else {
+            let wF32 = bf16WeightToTensor(w);
+            dispatchSgemm(false, false, rows, inDim, outDim, g, wF32, go)
+          }
+        } else ();
+        go
+      };
+    [gx]
+  })
 }
 
 /// Matrix multiply `x @ w^T` using a read-only `Fp8Weight` (`[outDim, inDim]`, E4M3 + per-tensor scale).
@@ -837,95 +837,95 @@ pub def matmulNTBf16(x0: Tensor, w: Bf16Weight): Tensor = {
 /// `cublasLtMatmul` (`CUDA_R_8F_E4M3` × `CUDA_R_8F_E4M3` → `CUDA_R_32F`); automatically falls back on
 /// unsupported GPUs, unaligned shapes, CPU, or Metal.
 pub def matmulNTFp8(x0: Tensor, w: Fp8Weight): Tensor = {
-    let x = materializeSymbolic(x0);
-    let (rows, outDim, inDim, outShape) = validateLowpMatmulNT("matmulNTFp8", x, w.shape, w.device);
-    let out = if (inDim == 0) {
-                  let o = zerosOn(outShape, x.device);
-                  if (isCuda(x.device)) cudaGemmNTFp8(devId(x.device), rows, outDim, 0, x.buf, w.buf, w.scaleBuf, o.buf) else ();
-                  o
-              } else {
-                  let o = allocTensorOn(outShape, x.device);
-                  if (isCuda(x.device)) {
-                      cudaGemmNTFp8(devId(x.device), rows, outDim, inDim, x.buf, w.buf, w.scaleBuf, o.buf)
-                  } else if (rows > 0 && outDim > 0) {
-                      let wF32 = fp8WeightToTensor(w);
-                      dispatchSgemm(false, true, rows, outDim, inDim, x, wF32, o)
-                  } else ();
-                  o
-              };
-    let xShape = x.shape;
-    let wDev = w.device;
-    customVjp([x], out, (g: Tensor) -> {
-        validateLowpGrad("matmulNTFp8", g, outShape, wDev);
-        let gx = if (outDim == 0) zerosOn(xShape, g.device)
-                 else {
-                     let go = allocTensorOn(xShape, g.device);
-                     if (rows > 0 && inDim > 0) {
-                         let wF32 = fp8WeightToTensor(w);
-                         dispatchSgemm(false, false, rows, inDim, outDim, g, wF32, go)
-                     } else ();
-                     go
-                 };
-        [gx]
-    })
+  let x = materializeSymbolic(x0);
+  let (rows, outDim, inDim, outShape) = validateLowpMatmulNT("matmulNTFp8", x, w.shape, w.device);
+  let out = if (inDim == 0) {
+    let o = zerosOn(outShape, x.device);
+    if (isCuda(x.device)) cudaGemmNTFp8(devId(x.device), rows, outDim, 0, x.buf, w.buf, w.scaleBuf, o.buf) else ();
+    o
+  } else {
+    let o = allocTensorOn(outShape, x.device);
+    if (isCuda(x.device)) {
+      cudaGemmNTFp8(devId(x.device), rows, outDim, inDim, x.buf, w.buf, w.scaleBuf, o.buf)
+    } else if (rows > 0 && outDim > 0) {
+      let wF32 = fp8WeightToTensor(w);
+      dispatchSgemm(false, true, rows, outDim, inDim, x, wF32, o)
+    } else ();
+    o
+  };
+  let xShape = x.shape;
+  let wDev = w.device;
+  customVjp([x], out, (g: Tensor) -> {
+    validateLowpGrad("matmulNTFp8", g, outShape, wDev);
+    let gx = if (outDim == 0) zerosOn(xShape, g.device)
+      else {
+        let go = allocTensorOn(xShape, g.device);
+        if (rows > 0 && inDim > 0) {
+          let wF32 = fp8WeightToTensor(w);
+          dispatchSgemm(false, false, rows, inDim, outDim, g, wF32, go)
+        } else ();
+        go
+      };
+    [gx]
+  })
 }
 
 pub def bgemm(a0: Tensor, b0: Tensor): Tensor = {
-    let a = materializeSymbolic(a0);
-    let b = materializeSymbolic(b0);
-    let batch = dimAt(a.shape, 0);
-    let m = dimAt(a.shape, 1);
-    let k = dimAt(a.shape, 2);
-    let n = dimAt(b.shape, 2);
-    let out = allocTensorOn([batch, m, n], a.device);
-    dispatchBgemm(batch, false, false, m, n, k, a, b, out);
-    let ad = detach(a);
-    let bd = detach(b);
-    let tpOpt = findActiveTape([a, b]);
-    let needA = tapeNeedsGrad(tpOpt, a);
-    let needB = tapeNeedsGrad(tpOpt, b);
-    customVjp([a, b], out, (g: Tensor) -> {
-        let ga = if (needA) {
-            let t = allocTensorOn([batch, m, k], g.device);
-            dispatchBgemm(batch, false, true, m, k, n, g, bd, t);
-            t
-        } else g;
-        let gb = if (needB) {
-            let t = allocTensorOn([batch, k, n], g.device);
-            dispatchBgemm(batch, true, false, k, n, m, ad, g, t);
-            t
-        } else g;
-        [ga, gb]
-    })
+  let a = materializeSymbolic(a0);
+  let b = materializeSymbolic(b0);
+  let batch = dimAt(a.shape, 0);
+  let m = dimAt(a.shape, 1);
+  let k = dimAt(a.shape, 2);
+  let n = dimAt(b.shape, 2);
+  let out = allocTensorOn([batch, m, n], a.device);
+  dispatchBgemm(batch, false, false, m, n, k, a, b, out);
+  let ad = detach(a);
+  let bd = detach(b);
+  let tpOpt = findActiveTape([a, b]);
+  let needA = tapeNeedsGrad(tpOpt, a);
+  let needB = tapeNeedsGrad(tpOpt, b);
+  customVjp([a, b], out, (g: Tensor) -> {
+    let ga = if (needA) {
+      let t = allocTensorOn([batch, m, k], g.device);
+      dispatchBgemm(batch, false, true, m, k, n, g, bd, t);
+      t
+    } else g;
+    let gb = if (needB) {
+      let t = allocTensorOn([batch, k, n], g.device);
+      dispatchBgemm(batch, true, false, k, n, m, ad, g, t);
+      t
+    } else g;
+    [ga, gb]
+  })
 }
 
 pub def bgemmNT(a0: Tensor, b0: Tensor): Tensor = {
-    let a = materializeSymbolic(a0);
-    let b = materializeSymbolic(b0);
-    let batch = dimAt(a.shape, 0);
-    let m = dimAt(a.shape, 1);
-    let k = dimAt(a.shape, 2);
-    let n = dimAt(b.shape, 1);
-    let out = allocTensorOn([batch, m, n], a.device);
-    dispatchBgemm(batch, false, true, m, n, k, a, b, out);
-    let ad = detach(a);
-    let bd = detach(b);
-    let tpOpt = findActiveTape([a, b]);
-    let needA = tapeNeedsGrad(tpOpt, a);
-    let needB = tapeNeedsGrad(tpOpt, b);
-    customVjp([a, b], out, (g: Tensor) -> {
-        let ga = if (needA) {
-            let t = allocTensorOn([batch, m, k], g.device);
-            dispatchBgemm(batch, false, false, m, k, n, g, bd, t);
-            t
-        } else g;
-        let gb = if (needB) {
-            let t = allocTensorOn([batch, n, k], g.device);
-            dispatchBgemm(batch, true, false, n, k, m, g, ad, t);
-            t
-        } else g;
-        [ga, gb]
-    })
+  let a = materializeSymbolic(a0);
+  let b = materializeSymbolic(b0);
+  let batch = dimAt(a.shape, 0);
+  let m = dimAt(a.shape, 1);
+  let k = dimAt(a.shape, 2);
+  let n = dimAt(b.shape, 1);
+  let out = allocTensorOn([batch, m, n], a.device);
+  dispatchBgemm(batch, false, true, m, n, k, a, b, out);
+  let ad = detach(a);
+  let bd = detach(b);
+  let tpOpt = findActiveTape([a, b]);
+  let needA = tapeNeedsGrad(tpOpt, a);
+  let needB = tapeNeedsGrad(tpOpt, b);
+  customVjp([a, b], out, (g: Tensor) -> {
+    let ga = if (needA) {
+      let t = allocTensorOn([batch, m, k], g.device);
+      dispatchBgemm(batch, false, false, m, k, n, g, bd, t);
+      t
+    } else g;
+    let gb = if (needB) {
+      let t = allocTensorOn([batch, n, k], g.device);
+      dispatchBgemm(batch, true, false, n, k, m, g, ad, t);
+      t
+    } else g;
+    [ga, gb]
+  })
 }
 
 // ============================================================================
@@ -933,260 +933,260 @@ pub def bgemmNT(a0: Tensor, b0: Tensor): Tensor = {
 // ============================================================================
 
 pub def reshape(t0: Tensor, newShape: List Int): Tensor = {
-    let t = materializeSymbolic(t0);
-    let out = Tensor { buf: t.buf, gpuBuf: t.gpuBuf, shape: newShape, numel: t.numel, device: t.device, nodeId: -1, irId: -1, symNodeId: t.symNodeId, verNodeId: t.verNodeId, version: t.version, isSymbolic: false, tapeRef: None, verTapeRef: t.verTapeRef, jitRef: t.jitRef };
-    let origShape = t.shape;
-    customVjp([t], out, (g: Tensor) -> [Tensor { buf: g.buf, gpuBuf: g.gpuBuf, shape: origShape, numel: g.numel, device: g.device, nodeId: -1, irId: -1, symNodeId: g.symNodeId, verNodeId: g.verNodeId, version: g.version, isSymbolic: false, tapeRef: None, verTapeRef: g.verTapeRef, jitRef: g.jitRef }])
+  let t = materializeSymbolic(t0);
+  let out = Tensor { buf: t.buf, gpuBuf: t.gpuBuf, shape: newShape, numel: t.numel, device: t.device, nodeId: -1, irId: -1, symNodeId: t.symNodeId, verNodeId: t.verNodeId, version: t.version, isSymbolic: false, tapeRef: None, verTapeRef: t.verTapeRef, jitRef: t.jitRef };
+  let origShape = t.shape;
+  customVjp([t], out, (g: Tensor) -> [Tensor { buf: g.buf, gpuBuf: g.gpuBuf, shape: origShape, numel: g.numel, device: g.device, nodeId: -1, irId: -1, symNodeId: g.symNodeId, verNodeId: g.verNodeId, version: g.version, isSymbolic: false, tapeRef: None, verTapeRef: g.verTapeRef, jitRef: g.jitRef }])
 }
 
 verified def insertAt(xs: List Int, idx: Int, val: Int): List Int =
-    if (idx <= 0) Cons(val, xs)
-    else match xs { Nil -> [val], Cons(h, r) -> Cons(h, insertAt(r, idx - 1, val)) }
+  if (idx <= 0) Cons(val, xs)
+  else match xs { Nil -> [val], Cons(h, r) -> Cons(h, insertAt(r, idx - 1, val)) }
 
 verified def removeAt(xs: List Int, idx: Int): List Int = match xs {
-    Nil -> Nil,
-    Cons(h, r) -> if (idx == 0) r else Cons(h, removeAt(r, idx - 1)),
+  Nil -> Nil,
+  Cons(h, r) -> if (idx == 0) r else Cons(h, removeAt(r, idx - 1)),
 }
 
 verified def setAt(xs: List Int, idx: Int, val: Int): List Int = match xs {
-    Nil -> Nil,
-    Cons(h, r) -> if (idx == 0) Cons(val, r) else Cons(h, setAt(r, idx - 1, val)),
+  Nil -> Nil,
+  Cons(h, r) -> if (idx == 0) Cons(val, r) else Cons(h, setAt(r, idx - 1, val)),
 }
 
 pub def unsqueeze(t: Tensor, axis: Int): Tensor = {
-    let ax = normalizeAxis(len(t.shape) + 1, axis);
-    reshape(t, insertAt(t.shape, ax, 1))
+  let ax = normalizeAxis(len(t.shape) + 1, axis);
+  reshape(t, insertAt(t.shape, ax, 1))
 }
 
 pub def squeeze(t: Tensor, axis: Int): Tensor = {
-    let ax = normalizeAxis(len(t.shape), axis);
-    if (dimAt(t.shape, ax) == 1) reshape(t, removeAt(t.shape, ax)) else t
+  let ax = normalizeAxis(len(t.shape), axis);
+  if (dimAt(t.shape, ax) == 1) reshape(t, removeAt(t.shape, ax)) else t
 }
 
 pub def transpose2d(t0: Tensor): Tensor = {
-    let t = materializeSymbolic(t0);
-    let r = dimAt(t.shape, 0);
-    let c = dimAt(t.shape, 1);
-    let out = allocTensorOn([c, r], t.device);
-    if (isCuda(t.device)) cudaTranspose2d(devId(t.device), t.buf, out.buf, r, c)
-    else if (isMetal(t.device)) metalTranspose2d(t.gpuBuf, out.gpuBuf, r, c)
-    else cpuTranspose2d(t.buf, out.buf, r, c);
-    customVjp([t], out, (g: Tensor) -> {
-        let gx = allocTensorOn([r, c], g.device);
-        if (isCuda(g.device)) cudaTranspose2d(devId(g.device), g.buf, gx.buf, c, r)
-        else if (isMetal(g.device)) metalTranspose2d(g.gpuBuf, gx.gpuBuf, c, r)
-        else cpuTranspose2d(g.buf, gx.buf, c, r);
-        [gx]
-    })
+  let t = materializeSymbolic(t0);
+  let r = dimAt(t.shape, 0);
+  let c = dimAt(t.shape, 1);
+  let out = allocTensorOn([c, r], t.device);
+  if (isCuda(t.device)) cudaTranspose2d(devId(t.device), t.buf, out.buf, r, c)
+  else if (isMetal(t.device)) metalTranspose2d(t.gpuBuf, out.gpuBuf, r, c)
+  else cpuTranspose2d(t.buf, out.buf, r, c);
+  customVjp([t], out, (g: Tensor) -> {
+    let gx = allocTensorOn([r, c], g.device);
+    if (isCuda(g.device)) cudaTranspose2d(devId(g.device), g.buf, gx.buf, c, r)
+    else if (isMetal(g.device)) metalTranspose2d(g.gpuBuf, gx.gpuBuf, c, r)
+    else cpuTranspose2d(g.buf, gx.buf, c, r);
+    [gx]
+  })
 }
 
 pub def transpose0213(t0: Tensor): Tensor = {
-    let t = materializeSymbolic(t0);
-    let d0 = dimAt(t.shape, 0);
-    let d1 = dimAt(t.shape, 1);
-    let d2 = dimAt(t.shape, 2);
-    let d3 = dimAt(t.shape, 3);
-    let out = allocTensorOn([d0, d2, d1, d3], t.device);
-    if (isCuda(t.device)) cudaTranspose0213(devId(t.device), t.buf, out.buf, d0, d1, d2, d3)
-    else if (isMetal(t.device)) metalTranspose0213(t.gpuBuf, out.gpuBuf, d0, d1, d2, d3)
-    else cpuTranspose0213(t.buf, out.buf, d0, d1, d2, d3);
-    customVjp([t], out, (g: Tensor) -> {
-        let gx = allocTensorOn([d0, d1, d2, d3], g.device);
-        if (isCuda(g.device)) cudaTranspose0213(devId(g.device), g.buf, gx.buf, d0, d2, d1, d3)
-        else if (isMetal(g.device)) metalTranspose0213(g.gpuBuf, gx.gpuBuf, d0, d2, d1, d3)
-        else cpuTranspose0213(g.buf, gx.buf, d0, d2, d1, d3);
-        [gx]
-    })
+  let t = materializeSymbolic(t0);
+  let d0 = dimAt(t.shape, 0);
+  let d1 = dimAt(t.shape, 1);
+  let d2 = dimAt(t.shape, 2);
+  let d3 = dimAt(t.shape, 3);
+  let out = allocTensorOn([d0, d2, d1, d3], t.device);
+  if (isCuda(t.device)) cudaTranspose0213(devId(t.device), t.buf, out.buf, d0, d1, d2, d3)
+  else if (isMetal(t.device)) metalTranspose0213(t.gpuBuf, out.gpuBuf, d0, d1, d2, d3)
+  else cpuTranspose0213(t.buf, out.buf, d0, d1, d2, d3);
+  customVjp([t], out, (g: Tensor) -> {
+    let gx = allocTensorOn([d0, d1, d2, d3], g.device);
+    if (isCuda(g.device)) cudaTranspose0213(devId(g.device), g.buf, gx.buf, d0, d2, d1, d3)
+    else if (isMetal(g.device)) metalTranspose0213(g.gpuBuf, gx.gpuBuf, d0, d2, d1, d3)
+    else cpuTranspose0213(g.buf, gx.buf, d0, d2, d1, d3);
+    [gx]
+  })
 }
 
 verified def axisOuterInner(sh: List Int, ax: Int): (Int, Int, Int) = {
-    let outer = cellNew(1);
-    let dim = cellNew(1);
-    let inner = cellNew(1);
-    let cur = cellNew(sh);
-    let i = cellNew(0);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
-            Cons(d, r) -> {
-                if (cellGet(i) < ax) cellSet(outer, cellGet(outer) * d)
-                else if (cellGet(i) == ax) cellSet(dim, d)
-                else cellSet(inner, cellGet(inner) * d);
-                cellSet(i, cellGet(i) + 1);
-                cellSet(cur, r)
-            },
-            Nil -> (),
-        }
-    };
-    (cellGet(outer), cellGet(dim), cellGet(inner))
+  let outer = cellNew(1);
+  let dim = cellNew(1);
+  let inner = cellNew(1);
+  let cur = cellNew(sh);
+  let i = cellNew(0);
+  while (match cellGet(cur) { Nil -> false, _ -> true }) {
+    match cellGet(cur) {
+      Cons(d, r) -> {
+        if (cellGet(i) < ax) cellSet(outer, cellGet(outer) * d)
+        else if (cellGet(i) == ax) cellSet(dim, d)
+        else cellSet(inner, cellGet(inner) * d);
+        cellSet(i, cellGet(i) + 1);
+        cellSet(cur, r)
+      },
+      Nil -> (),
+    }
+  };
+  (cellGet(outer), cellGet(dim), cellGet(inner))
 }
 
 pub def sliceAxis(x0: Tensor, axis: Int, start: Int, sliceLen: Int): Tensor = {
-    let x = materializeSymbolic(x0);
-    let ax = normalizeAxis(len(x.shape), axis);
-    let (outer, inDim, inner) = axisOuterInner(x.shape, ax);
-    let outSh = setAt(x.shape, ax, sliceLen);
-    let out = allocTensorOn(outSh, x.device);
-    if (isCuda(x.device)) cudaSliceAxisFwd(devId(x.device), x.buf, out.buf, outer, inDim, inner, start, sliceLen)
-    else if (isMetal(x.device)) metalSliceAxisFwd(x.gpuBuf, out.gpuBuf, outer, inDim, inner, start, sliceLen)
-    else cpuSliceAxisFwd(x.buf, out.buf, outer, inDim, inner, start, sliceLen);
-    let xSh = x.shape;
-    customVjp([x], out, (g: Tensor) -> {
-        let gx = allocTensorOn(xSh, g.device);
-        if (isCuda(g.device)) cudaSliceAxisBwd(devId(g.device), g.buf, gx.buf, outer, inDim, inner, start, sliceLen)
-        else if (isMetal(g.device)) metalSliceAxisBwd(g.gpuBuf, gx.gpuBuf, outer, inDim, inner, start, sliceLen)
-        else cpuSliceAxisBwd(g.buf, gx.buf, outer, inDim, inner, start, sliceLen);
-        [gx]
-    })
+  let x = materializeSymbolic(x0);
+  let ax = normalizeAxis(len(x.shape), axis);
+  let (outer, inDim, inner) = axisOuterInner(x.shape, ax);
+  let outSh = setAt(x.shape, ax, sliceLen);
+  let out = allocTensorOn(outSh, x.device);
+  if (isCuda(x.device)) cudaSliceAxisFwd(devId(x.device), x.buf, out.buf, outer, inDim, inner, start, sliceLen)
+  else if (isMetal(x.device)) metalSliceAxisFwd(x.gpuBuf, out.gpuBuf, outer, inDim, inner, start, sliceLen)
+  else cpuSliceAxisFwd(x.buf, out.buf, outer, inDim, inner, start, sliceLen);
+  let xSh = x.shape;
+  customVjp([x], out, (g: Tensor) -> {
+    let gx = allocTensorOn(xSh, g.device);
+    if (isCuda(g.device)) cudaSliceAxisBwd(devId(g.device), g.buf, gx.buf, outer, inDim, inner, start, sliceLen)
+    else if (isMetal(g.device)) metalSliceAxisBwd(g.gpuBuf, gx.gpuBuf, outer, inDim, inner, start, sliceLen)
+    else cpuSliceAxisBwd(g.buf, gx.buf, outer, inDim, inner, start, sliceLen);
+    [gx]
+  })
 }
 
 pub def chunkAxis(x: Tensor, axis: Int, nChunks: Int): List Tensor =
-    if (nChunks <= 0) Nil
-    else {
-        let ax = normalizeAxis(len(x.shape), axis);
-        let dim = dimAt(x.shape, ax);
-        let step = (dim + nChunks - 1) / nChunks;
-        let acc = cellNew(Nil);
-        let i = cellNew(0);
-        while (cellGet(i) < nChunks) {
-            let start = cellGet(i) * step;
-            let rem = dim - start;
-            if (rem > 0) {
-                let len = if (rem < step) rem else step;
-                let part = sliceAxis(x, ax, start, len);
-                cellSet(acc, Cons(part, cellGet(acc)))
-            } else ();
-            cellSet(i, cellGet(i) + 1)
-        };
-        listRev(cellGet(acc))
-    }
+  if (nChunks <= 0) Nil
+  else {
+    let ax = normalizeAxis(len(x.shape), axis);
+    let dim = dimAt(x.shape, ax);
+    let step = (dim + nChunks - 1) / nChunks;
+    let acc = cellNew(Nil);
+    let i = cellNew(0);
+    while (cellGet(i) < nChunks) {
+      let start = cellGet(i) * step;
+      let rem = dim - start;
+      if (rem > 0) {
+        let len = if (rem < step) rem else step;
+        let part = sliceAxis(x, ax, start, len);
+        cellSet(acc, Cons(part, cellGet(acc)))
+      } else ();
+      cellSet(i, cellGet(i) + 1)
+    };
+    listRev(cellGet(acc))
+  }
 
 pub def catAxis(xs0: List Tensor, axis: Int): Tensor = match xs0 {
-    Nil -> zerosOn([0], Cpu),
-    Cons(first, Nil) -> materializeSymbolic(first),
-    Cons(first0, _) -> {
-        let first = materializeSymbolic(first0);
-        let ax = normalizeAxis(len(first.shape), axis);
-        let totalDim = cell 0;
-        let xsRev = cell Nil;
-        let cur = cell xs0;
-        while (match @cur { Nil -> false, _ -> true }) {
-            match @cur {
-                Cons(t0, r) -> {
-                    let t = materializeSymbolic(t0);
-                    totalDim <- @totalDim + dimAt(t.shape, ax);
-                    xsRev <- Cons(t, @xsRev);
-                    cur <- r
-                },
-                Nil -> (),
-            }
-        };
-        let xs = listRev(@xsRev);
-        let outDim = @totalDim;
-        let outSh = setAt(first.shape, ax, outDim);
-        let (outer, _, inner) = axisOuterInner(outSh, ax);
-        let out = if (isMetal(first.device)) {
-            let o = allocTensorOn(outSh, first.device);
-            let off = cell 0;
-            let curM = cell xs;
-            while (match @curM { Nil -> false, _ -> true }) {
-                match @curM {
-                    Cons(t, r) -> {
-                        let len = dimAt(t.shape, ax);
-                        metalSliceInsert(t.gpuBuf, o.gpuBuf, outer, outDim, inner, @off, len);
-                        off <- @off + len;
-                        curM <- r
-                    },
-                    Nil -> (),
-                }
-            };
-            o
-        } else if (isCuda(first.device)) {
-            let o = zerosOn(outSh, first.device);
-            let off = cell 0;
-            let cur2 = cell xs;
-            while (match @cur2 { Nil -> false, _ -> true }) {
-                match @cur2 {
-                    Cons(t, r) -> {
-                        let len = dimAt(t.shape, ax);
-                        let tmp = allocTensorOn(outSh, first.device);
-                        cudaSliceAxisBwd(devId(first.device), t.buf, tmp.buf, outer, outDim, inner, @off, len);
-                        axpyInPlace(1.0, tmp, o);
-                        off <- @off + len;
-                        cur2 <- r
-                    },
-                    Nil -> (),
-                }
-            };
-            o
-        } else {
-            let o = allocTensorOn(outSh, first.device);
-            let off = cell 0;
-            let curC = cell xs;
-            while (match @curC { Nil -> false, _ -> true }) {
-                match @curC {
-                    Cons(t, r) -> {
-                        let len = dimAt(t.shape, ax);
-                        cpuSliceInsert(t.buf, o.buf, outer, outDim, inner, @off, len);
-                        off <- @off + len;
-                        curC <- r
-                    },
-                    Nil -> (),
-                }
-            };
-            o
-        };
-        let tpOpt = findActiveTape(xs);
-        let specsRev = cell Nil;
-        let off2 = cell 0;
-        let cur3 = cell xs;
-        while (match @cur3 { Nil -> false, _ -> true }) {
-            match @cur3 {
-                Cons(t, r) -> {
-                    let len = dimAt(t.shape, ax);
-                    specsRev <- Cons((@off2, len, t.shape, tapeNeedsGrad(tpOpt, t)), @specsRev);
-                    off2 <- @off2 + len;
-                    cur3 <- r
-                },
-                Nil -> (),
-            }
-        };
-        let specs = listRev(@specsRev);
-        customVjp(xs, out, (g: Tensor) -> {
-            let resRev = cell Nil;
-            let cs = cell specs;
-            while (match @cs { Nil -> false, _ -> true }) {
-                match @cs {
-                    Cons((st, ln, tSh, needT), rs) -> {
-                        let gt = if (needT) {
-                            let tBuf = allocTensorOn(tSh, g.device);
-                            if (isCuda(g.device)) cudaSliceAxisFwd(devId(g.device), g.buf, tBuf.buf, outer, outDim, inner, st, ln)
-                            else if (isMetal(g.device)) metalSliceAxisFwd(g.gpuBuf, tBuf.gpuBuf, outer, outDim, inner, st, ln)
-                            else cpuSliceAxisFwd(g.buf, tBuf.buf, outer, outDim, inner, st, ln);
-                            tBuf
-                        } else g;
-                        resRev <- Cons(gt, @resRev);
-                        cs <- rs
-                    },
-                    Nil -> (),
-                }
-            };
-            listRev(@resRev)
-        })
-    },
+  Nil -> zerosOn([0], Cpu),
+  Cons(first, Nil) -> materializeSymbolic(first),
+  Cons(first0, _) -> {
+    let first = materializeSymbolic(first0);
+    let ax = normalizeAxis(len(first.shape), axis);
+    let totalDim = cell 0;
+    let xsRev = cell Nil;
+    let cur = cell xs0;
+    while (match @cur { Nil -> false, _ -> true }) {
+      match @cur {
+        Cons(t0, r) -> {
+          let t = materializeSymbolic(t0);
+          totalDim <- @totalDim + dimAt(t.shape, ax);
+          xsRev <- Cons(t, @xsRev);
+          cur <- r
+        },
+        Nil -> (),
+      }
+    };
+    let xs = listRev(@xsRev);
+    let outDim = @totalDim;
+    let outSh = setAt(first.shape, ax, outDim);
+    let (outer, _, inner) = axisOuterInner(outSh, ax);
+    let out = if (isMetal(first.device)) {
+      let o = allocTensorOn(outSh, first.device);
+      let off = cell 0;
+      let curM = cell xs;
+      while (match @curM { Nil -> false, _ -> true }) {
+        match @curM {
+          Cons(t, r) -> {
+            let len = dimAt(t.shape, ax);
+            metalSliceInsert(t.gpuBuf, o.gpuBuf, outer, outDim, inner, @off, len);
+            off <- @off + len;
+            curM <- r
+          },
+          Nil -> (),
+        }
+      };
+      o
+    } else if (isCuda(first.device)) {
+      let o = zerosOn(outSh, first.device);
+      let off = cell 0;
+      let cur2 = cell xs;
+      while (match @cur2 { Nil -> false, _ -> true }) {
+        match @cur2 {
+          Cons(t, r) -> {
+            let len = dimAt(t.shape, ax);
+            let tmp = allocTensorOn(outSh, first.device);
+            cudaSliceAxisBwd(devId(first.device), t.buf, tmp.buf, outer, outDim, inner, @off, len);
+            axpyInPlace(1.0, tmp, o);
+            off <- @off + len;
+            cur2 <- r
+          },
+          Nil -> (),
+        }
+      };
+      o
+    } else {
+      let o = allocTensorOn(outSh, first.device);
+      let off = cell 0;
+      let curC = cell xs;
+      while (match @curC { Nil -> false, _ -> true }) {
+        match @curC {
+          Cons(t, r) -> {
+            let len = dimAt(t.shape, ax);
+            cpuSliceInsert(t.buf, o.buf, outer, outDim, inner, @off, len);
+            off <- @off + len;
+            curC <- r
+          },
+          Nil -> (),
+        }
+      };
+      o
+    };
+    let tpOpt = findActiveTape(xs);
+    let specsRev = cell Nil;
+    let off2 = cell 0;
+    let cur3 = cell xs;
+    while (match @cur3 { Nil -> false, _ -> true }) {
+      match @cur3 {
+        Cons(t, r) -> {
+          let len = dimAt(t.shape, ax);
+          specsRev <- Cons((@off2, len, t.shape, tapeNeedsGrad(tpOpt, t)), @specsRev);
+          off2 <- @off2 + len;
+          cur3 <- r
+        },
+        Nil -> (),
+      }
+    };
+    let specs = listRev(@specsRev);
+    customVjp(xs, out, (g: Tensor) -> {
+      let resRev = cell Nil;
+      let cs = cell specs;
+      while (match @cs { Nil -> false, _ -> true }) {
+        match @cs {
+          Cons((st, ln, tSh, needT), rs) -> {
+            let gt = if (needT) {
+              let tBuf = allocTensorOn(tSh, g.device);
+              if (isCuda(g.device)) cudaSliceAxisFwd(devId(g.device), g.buf, tBuf.buf, outer, outDim, inner, st, ln)
+              else if (isMetal(g.device)) metalSliceAxisFwd(g.gpuBuf, tBuf.gpuBuf, outer, outDim, inner, st, ln)
+              else cpuSliceAxisFwd(g.buf, tBuf.buf, outer, outDim, inner, st, ln);
+              tBuf
+            } else g;
+            resRev <- Cons(gt, @resRev);
+            cs <- rs
+          },
+          Nil -> (),
+        }
+      };
+      listRev(@resRev)
+    })
+  },
 }
 
 pub def padAxis(x: Tensor, axis: Int, padLeft: Int, padRight: Int, val: Float): Tensor = {
-    let ax = normalizeAxis(len(x.shape), axis);
-    let parts = cellNew([x]);
-    if (padRight > 0) {
-        let rSh = setAt(x.shape, ax, padRight);
-        cellSet(parts, [x, fullOn(rSh, val, x.device)])
-    } else ();
-    if (padLeft > 0) {
-        let lSh = setAt(x.shape, ax, padLeft);
-        cellSet(parts, Cons(fullOn(lSh, val, x.device), cellGet(parts)))
-    } else ();
-    catAxis(cellGet(parts), ax)
+  let ax = normalizeAxis(len(x.shape), axis);
+  let parts = cellNew([x]);
+  if (padRight > 0) {
+    let rSh = setAt(x.shape, ax, padRight);
+    cellSet(parts, [x, fullOn(rSh, val, x.device)])
+  } else ();
+  if (padLeft > 0) {
+    let lSh = setAt(x.shape, ax, padLeft);
+    cellSet(parts, Cons(fullOn(lSh, val, x.device), cellGet(parts)))
+  } else ();
+  catAxis(cellGet(parts), ax)
 }
 
 // ============================================================================
@@ -1194,384 +1194,384 @@ pub def padAxis(x: Tensor, axis: Int, padLeft: Int, padRight: Int, val: Float): 
 // ============================================================================
 
 pub def sumAll(x0: Tensor): Tensor = {
-    let x = materializeSymbolic(x0);
-    let out = if (isMetal(x.device)) {
-        let o = allocTensorOn([1], x.device);
-        metalReduceAllToBuf(x.gpuBuf, o.gpuBuf, x.numel);
-        o
-    } else {
-        let v = if (isCuda(x.device)) cudaSumAll(devId(x.device), x.buf, x.numel)
-                else cpuSumAll(x.buf, x.numel);
-        fullOn([1], v, x.device)
-    };
-    let xShape = x.shape;
-    let xDev = x.device;
-    customVjp([x], out, (g: Tensor) ->
-        if (isMetal(g.device)) {
-            let gx = allocTensorOn(xShape, xDev);
-            metalFillFromBuf(g.gpuBuf, gx.gpuBuf, gx.numel);
-            [gx]
-        } else [fullOn(xShape, item(g), xDev)]
-    )
+  let x = materializeSymbolic(x0);
+  let out = if (isMetal(x.device)) {
+    let o = allocTensorOn([1], x.device);
+    metalReduceAllToBuf(x.gpuBuf, o.gpuBuf, x.numel);
+    o
+  } else {
+    let v = if (isCuda(x.device)) cudaSumAll(devId(x.device), x.buf, x.numel)
+      else cpuSumAll(x.buf, x.numel);
+    fullOn([1], v, x.device)
+  };
+  let xShape = x.shape;
+  let xDev = x.device;
+  customVjp([x], out, (g: Tensor) ->
+    if (isMetal(g.device)) {
+      let gx = allocTensorOn(xShape, xDev);
+      metalFillFromBuf(g.gpuBuf, gx.gpuBuf, gx.numel);
+      [gx]
+    } else [fullOn(xShape, item(g), xDev)]
+  )
 }
 
 pub def meanAll(x: Tensor): Tensor = scale(sumAll(x), 1.0 / intToFloat(x.numel))
 
 pub def sumAxis(x0: Tensor, axis: Int, keepDim: Bool): Tensor = {
-    let x = materializeSymbolic(x0);
-    let ax = normalizeAxis(len(x.shape), axis);
-    let (outer, dim, inner) = axisOuterInner(x.shape, ax);
-    let keepSh = setAt(x.shape, ax, 1);
-    let outSh = if (keepDim) keepSh else removeAt(x.shape, ax);
-    let out = allocTensorOn(outSh, x.device);
-    if (isCuda(x.device)) cudaSumAxis(devId(x.device), x.buf, out.buf, outer, dim, inner)
-    else if (isMetal(x.device)) metalSumAxis(x.gpuBuf, out.gpuBuf, outer, dim, inner)
-    else cpuSumAxis(x.buf, out.buf, outer, dim, inner);
-    let xSh = x.shape;
-    customVjp([x], out, (g: Tensor) ->
-        if (isCuda(g.device)) {
-            let gKeep = Tensor { buf: g.buf, gpuBuf: g.gpuBuf, shape: keepSh, numel: g.numel, device: g.device, nodeId: -1, irId: -1, symNodeId: -1, verNodeId: g.verNodeId, version: g.version, isSymbolic: false, tapeRef: None, verTapeRef: g.verTapeRef, jitRef: None };
-            let z = zerosOn(xSh, g.device);
-            [rawBinop(0, z, gKeep)]
-        } else if (isMetal(g.device)) {
-            let gx = allocTensorOn(xSh, g.device);
-            metalSumAxisBwd(g.gpuBuf, gx.gpuBuf, outer, dim, inner);
-            [gx]
-        } else {
-            let gx = allocTensorOn(xSh, g.device);
-            cpuSumAxisBwd(g.buf, gx.buf, outer, dim, inner);
-            [gx]
-        }
-    )
+  let x = materializeSymbolic(x0);
+  let ax = normalizeAxis(len(x.shape), axis);
+  let (outer, dim, inner) = axisOuterInner(x.shape, ax);
+  let keepSh = setAt(x.shape, ax, 1);
+  let outSh = if (keepDim) keepSh else removeAt(x.shape, ax);
+  let out = allocTensorOn(outSh, x.device);
+  if (isCuda(x.device)) cudaSumAxis(devId(x.device), x.buf, out.buf, outer, dim, inner)
+  else if (isMetal(x.device)) metalSumAxis(x.gpuBuf, out.gpuBuf, outer, dim, inner)
+  else cpuSumAxis(x.buf, out.buf, outer, dim, inner);
+  let xSh = x.shape;
+  customVjp([x], out, (g: Tensor) ->
+    if (isCuda(g.device)) {
+      let gKeep = Tensor { buf: g.buf, gpuBuf: g.gpuBuf, shape: keepSh, numel: g.numel, device: g.device, nodeId: -1, irId: -1, symNodeId: -1, verNodeId: g.verNodeId, version: g.version, isSymbolic: false, tapeRef: None, verTapeRef: g.verTapeRef, jitRef: None };
+      let z = zerosOn(xSh, g.device);
+      [rawBinop(0, z, gKeep)]
+    } else if (isMetal(g.device)) {
+      let gx = allocTensorOn(xSh, g.device);
+      metalSumAxisBwd(g.gpuBuf, gx.gpuBuf, outer, dim, inner);
+      [gx]
+    } else {
+      let gx = allocTensorOn(xSh, g.device);
+      cpuSumAxisBwd(g.buf, gx.buf, outer, dim, inner);
+      [gx]
+    }
+  )
 }
 
 pub def meanAxis(x: Tensor, axis: Int, keepDim: Bool): Tensor = {
-    let ax = normalizeAxis(len(x.shape), axis);
-    let d = dimAt(x.shape, ax);
-    scale(sumAxis(x, ax, keepDim), 1.0 / intToFloat(d))
+  let ax = normalizeAxis(len(x.shape), axis);
+  let d = dimAt(x.shape, ax);
+  scale(sumAxis(x, ax, keepDim), 1.0 / intToFloat(d))
 }
 
 pub def maxAxis(x0: Tensor, axis: Int, keepDim: Bool): Tensor = {
-    let x = materializeSymbolic(x0);
-    let ax = normalizeAxis(len(x.shape), axis);
-    let (outer, dim, inner) = axisOuterInner(x.shape, ax);
-    let outSh = if (keepDim) setAt(x.shape, ax, 1) else removeAt(x.shape, ax);
-    let out = allocTensorOn(outSh, x.device);
-    if (isCuda(x.device)) cudaMaxAxis(devId(x.device), x.buf, out.buf, outer, dim, inner)
-    else if (isMetal(x.device)) metalMaxAxisFwd(x.gpuBuf, out.gpuBuf, outer, dim, inner)
-    else cpuMaxAxis(x.buf, out.buf, outer, dim, inner);
-    let xd = detach(x);
-    let xVer = @x.version;
-    let tpOpt = resolveTape(x);
-    customVjp([x], out, (g: Tensor) -> {
-        checkSavedVersion(tpOpt, xd, xVer, "maxAxis");
-        let gx = allocTensorOn(xd.shape, g.device);
-        if (isCuda(g.device)) cudaMaxAxisBwd(devId(g.device), xd.buf, g.buf, gx.buf, outer, dim, inner)
-        else if (isMetal(g.device)) metalMaxAxisBwd(xd.gpuBuf, g.gpuBuf, gx.gpuBuf, outer, dim, inner)
-        else cpuMaxAxisBwd(xd.buf, g.buf, gx.buf, outer, dim, inner);
-        [gx]
-    })
+  let x = materializeSymbolic(x0);
+  let ax = normalizeAxis(len(x.shape), axis);
+  let (outer, dim, inner) = axisOuterInner(x.shape, ax);
+  let outSh = if (keepDim) setAt(x.shape, ax, 1) else removeAt(x.shape, ax);
+  let out = allocTensorOn(outSh, x.device);
+  if (isCuda(x.device)) cudaMaxAxis(devId(x.device), x.buf, out.buf, outer, dim, inner)
+  else if (isMetal(x.device)) metalMaxAxisFwd(x.gpuBuf, out.gpuBuf, outer, dim, inner)
+  else cpuMaxAxis(x.buf, out.buf, outer, dim, inner);
+  let xd = detach(x);
+  let xVer = @x.version;
+  let tpOpt = resolveTape(x);
+  customVjp([x], out, (g: Tensor) -> {
+    checkSavedVersion(tpOpt, xd, xVer, "maxAxis");
+    let gx = allocTensorOn(xd.shape, g.device);
+    if (isCuda(g.device)) cudaMaxAxisBwd(devId(g.device), xd.buf, g.buf, gx.buf, outer, dim, inner)
+    else if (isMetal(g.device)) metalMaxAxisBwd(xd.gpuBuf, g.gpuBuf, gx.gpuBuf, outer, dim, inner)
+    else cpuMaxAxisBwd(xd.buf, g.buf, gx.buf, outer, dim, inner);
+    [gx]
+  })
 }
 
 pub def logSumExpLast(x0: Tensor): Tensor = {
-    let x = materializeSymbolic(x0);
-    let rank = len(x.shape);
-    let cols = dimAt(x.shape, rank - 1);
-    let rows = requireDivRows("logSumExpLast", x.numel, cols);
-    let outSh = removeAt(x.shape, rank - 1);
-    let resSh = if (len(outSh) == 0) [1] else outSh;
-    let out = allocTensorOn(resSh, x.device);
-    if (isCuda(x.device)) cudaLogSumExpFwd(devId(x.device), x.buf, out.buf, rows, cols)
-    else if (isMetal(x.device)) metalLogSumExpFwd(x.gpuBuf, out.gpuBuf, rows, cols)
-    else cpuLogSumExpFwd(x.buf, out.buf, rows, cols);
-    let xd = detach(x);
-    let lseD = detach(out);
-    customVjp([x], out, (g: Tensor) -> {
-        let gx = allocTensorOn(xd.shape, g.device);
-        if (isCuda(g.device)) cudaLogSumExpBwd(devId(g.device), xd.buf, lseD.buf, g.buf, gx.buf, rows, cols)
-        else if (isMetal(g.device)) metalLogSumExpBwd(xd.gpuBuf, lseD.gpuBuf, g.gpuBuf, gx.gpuBuf, rows, cols)
-        else cpuLogSumExpBwd(xd.buf, lseD.buf, g.buf, gx.buf, rows, cols);
-        [gx]
-    })
+  let x = materializeSymbolic(x0);
+  let rank = len(x.shape);
+  let cols = dimAt(x.shape, rank - 1);
+  let rows = requireDivRows("logSumExpLast", x.numel, cols);
+  let outSh = removeAt(x.shape, rank - 1);
+  let resSh = if (len(outSh) == 0) [1] else outSh;
+  let out = allocTensorOn(resSh, x.device);
+  if (isCuda(x.device)) cudaLogSumExpFwd(devId(x.device), x.buf, out.buf, rows, cols)
+  else if (isMetal(x.device)) metalLogSumExpFwd(x.gpuBuf, out.gpuBuf, rows, cols)
+  else cpuLogSumExpFwd(x.buf, out.buf, rows, cols);
+  let xd = detach(x);
+  let lseD = detach(out);
+  customVjp([x], out, (g: Tensor) -> {
+    let gx = allocTensorOn(xd.shape, g.device);
+    if (isCuda(g.device)) cudaLogSumExpBwd(devId(g.device), xd.buf, lseD.buf, g.buf, gx.buf, rows, cols)
+    else if (isMetal(g.device)) metalLogSumExpBwd(xd.gpuBuf, lseD.gpuBuf, g.gpuBuf, gx.gpuBuf, rows, cols)
+    else cpuLogSumExpBwd(xd.buf, lseD.buf, g.buf, gx.buf, rows, cols);
+    [gx]
+  })
 }
 
 pub def sumSqFloat(x0: Tensor): Float = {
-    let x = materializeSymbolic(x0);
-    checkTapeReadVersion(x);
-    if (isCuda(x.device)) cudaSumSq(devId(x.device), x.buf, x.numel)
-    else { syncDevice(x.device); cpuSumSq(x.buf, x.numel) }
+  let x = materializeSymbolic(x0);
+  checkTapeReadVersion(x);
+  if (isCuda(x.device)) cudaSumSq(devId(x.device), x.buf, x.numel)
+  else { syncDevice(x.device); cpuSumSq(x.buf, x.numel) }
 }
 
 pub def l2NormFloat(x: Tensor): Float =
-    f32ToFloat(mathSqrtF32(floatToF32(sumSqFloat(x))))
+  f32ToFloat(mathSqrtF32(floatToF32(sumSqFloat(x))))
 
 pub def rmsNorm(x0: Tensor, w0: Tensor, eps: Float): Tensor = {
-    let x = materializeSymbolic(x0);
-    let w = materializeSymbolic(w0);
-    let dim = w.numel;
-    let rows = requireDivRows("rmsNorm", x.numel, dim);
-    let partial = rows * dim < x.numel;
-    let out = allocMaybeZeroOn(x.shape, x.device, partial);
-    if (isCuda(x.device)) cudaRmsNormFwd(devId(x.device), x.buf, w.buf, out.buf, rows, dim, eps)
-    else if (isMetal(x.device)) metalRmsNormFwd(x.gpuBuf, w.gpuBuf, out.gpuBuf, rows, dim, eps)
-    else cpuRmsNormFwd(x.buf, w.buf, out.buf, rows, dim, eps);
-    let xd = detach(x);
-    let wd = detach(w);
-    let tpOpt = findActiveTape([x, w]);
-    let needX = tapeNeedsGrad(tpOpt, x);
-    let needW = tapeNeedsGrad(tpOpt, w);
-    customVjp([x, w], out, (g: Tensor) -> {
-        if (isCuda(g.device)) {
-            let gx = allocMaybeZeroOn(xd.shape, g.device, partial);
-            let gw = allocTensorOn(wd.shape, g.device);
-            cudaRmsNormBwd(devId(g.device), xd.buf, wd.buf, g.buf, gx.buf, gw.buf, rows, dim, eps);
-            [gx, gw]
-        } else if (isMetal(g.device)) {
-            let gx = if (needX) allocMaybeZeroOn(xd.shape, g.device, partial) else g;
-            let gw = if (needW) allocTensorOn(wd.shape, g.device) else g;
-            metalRmsNormBwdEx(xd.gpuBuf, wd.gpuBuf, g.gpuBuf, gx.gpuBuf, gw.gpuBuf, rows, dim, eps, needX, needW);
-            [gx, gw]
-        } else {
-            let gx = if (needX) allocMaybeZeroOn(xd.shape, g.device, partial) else g;
-            let gw = if (needW) allocTensorOn(wd.shape, g.device) else g;
-            cpuRmsNormBwdEx(xd.buf, wd.buf, g.buf, gx.buf, gw.buf, rows, dim, eps, needX, needW);
-            [gx, gw]
-        }
-    })
+  let x = materializeSymbolic(x0);
+  let w = materializeSymbolic(w0);
+  let dim = w.numel;
+  let rows = requireDivRows("rmsNorm", x.numel, dim);
+  let partial = rows * dim < x.numel;
+  let out = allocMaybeZeroOn(x.shape, x.device, partial);
+  if (isCuda(x.device)) cudaRmsNormFwd(devId(x.device), x.buf, w.buf, out.buf, rows, dim, eps)
+  else if (isMetal(x.device)) metalRmsNormFwd(x.gpuBuf, w.gpuBuf, out.gpuBuf, rows, dim, eps)
+  else cpuRmsNormFwd(x.buf, w.buf, out.buf, rows, dim, eps);
+  let xd = detach(x);
+  let wd = detach(w);
+  let tpOpt = findActiveTape([x, w]);
+  let needX = tapeNeedsGrad(tpOpt, x);
+  let needW = tapeNeedsGrad(tpOpt, w);
+  customVjp([x, w], out, (g: Tensor) -> {
+    if (isCuda(g.device)) {
+      let gx = allocMaybeZeroOn(xd.shape, g.device, partial);
+      let gw = allocTensorOn(wd.shape, g.device);
+      cudaRmsNormBwd(devId(g.device), xd.buf, wd.buf, g.buf, gx.buf, gw.buf, rows, dim, eps);
+      [gx, gw]
+    } else if (isMetal(g.device)) {
+      let gx = if (needX) allocMaybeZeroOn(xd.shape, g.device, partial) else g;
+      let gw = if (needW) allocTensorOn(wd.shape, g.device) else g;
+      metalRmsNormBwdEx(xd.gpuBuf, wd.gpuBuf, g.gpuBuf, gx.gpuBuf, gw.gpuBuf, rows, dim, eps, needX, needW);
+      [gx, gw]
+    } else {
+      let gx = if (needX) allocMaybeZeroOn(xd.shape, g.device, partial) else g;
+      let gw = if (needW) allocTensorOn(wd.shape, g.device) else g;
+      cpuRmsNormBwdEx(xd.buf, wd.buf, g.buf, gx.buf, gw.buf, rows, dim, eps, needX, needW);
+      [gx, gw]
+    }
+  })
 }
 
 pub def layerNorm(x0: Tensor, w0: Tensor, b0: Tensor, eps: Float): Tensor = {
-    let x = materializeSymbolic(x0);
-    let w = materializeSymbolic(w0);
-    let b = materializeSymbolic(b0);
-    let dim = w.numel;
-    let rows = requireDivRows("layerNorm", x.numel, dim);
-    let partial = rows * dim < x.numel;
-    let out = allocMaybeZeroOn(x.shape, x.device, partial);
-    if (isCuda(x.device)) cudaLayerNormFwd(devId(x.device), x.buf, w.buf, b.buf, out.buf, rows, dim, eps)
-    else if (isMetal(x.device)) metalLayerNormFwd(x.gpuBuf, w.gpuBuf, b.gpuBuf, out.gpuBuf, rows, dim, eps)
-    else cpuLayerNormFwd(x.buf, w.buf, b.buf, out.buf, rows, dim, eps);
-    let xd = detach(x);
-    let wd = detach(w);
-    let bSh = b.shape;
-    let tpOpt = findActiveTape([x, w, b]);
-    let needX = tapeNeedsGrad(tpOpt, x);
-    let needW = tapeNeedsGrad(tpOpt, w);
-    let needB = tapeNeedsGrad(tpOpt, b);
-    customVjp([x, w, b], out, (g: Tensor) -> {
-        if (isCuda(g.device)) {
-            let gx = allocMaybeZeroOn(xd.shape, g.device, partial);
-            let gw = allocTensorOn(wd.shape, g.device);
-            let gb = allocTensorOn(bSh, g.device);
-            cudaLayerNormBwd(devId(g.device), xd.buf, wd.buf, g.buf, gx.buf, gw.buf, gb.buf, rows, dim, eps);
-            [gx, gw, gb]
-        } else if (isMetal(g.device)) {
-            let gx = if (needX) allocMaybeZeroOn(xd.shape, g.device, partial) else g;
-            let gw = if (needW) allocTensorOn(wd.shape, g.device) else g;
-            let gb = if (needB) allocTensorOn(bSh, g.device) else g;
-            metalLayerNormBwdEx(xd.gpuBuf, wd.gpuBuf, g.gpuBuf, gx.gpuBuf, gw.gpuBuf, gb.gpuBuf, rows, dim, eps, needX, needW, needB);
-            [gx, gw, gb]
-        } else {
-            let gx = if (needX) allocMaybeZeroOn(xd.shape, g.device, partial) else g;
-            let gw = if (needW) allocTensorOn(wd.shape, g.device) else g;
-            let gb = if (needB) allocTensorOn(bSh, g.device) else g;
-            cpuLayerNormBwdEx(xd.buf, wd.buf, g.buf, gx.buf, gw.buf, gb.buf, rows, dim, eps, needX, needW, needB);
-            [gx, gw, gb]
-        }
-    })
+  let x = materializeSymbolic(x0);
+  let w = materializeSymbolic(w0);
+  let b = materializeSymbolic(b0);
+  let dim = w.numel;
+  let rows = requireDivRows("layerNorm", x.numel, dim);
+  let partial = rows * dim < x.numel;
+  let out = allocMaybeZeroOn(x.shape, x.device, partial);
+  if (isCuda(x.device)) cudaLayerNormFwd(devId(x.device), x.buf, w.buf, b.buf, out.buf, rows, dim, eps)
+  else if (isMetal(x.device)) metalLayerNormFwd(x.gpuBuf, w.gpuBuf, b.gpuBuf, out.gpuBuf, rows, dim, eps)
+  else cpuLayerNormFwd(x.buf, w.buf, b.buf, out.buf, rows, dim, eps);
+  let xd = detach(x);
+  let wd = detach(w);
+  let bSh = b.shape;
+  let tpOpt = findActiveTape([x, w, b]);
+  let needX = tapeNeedsGrad(tpOpt, x);
+  let needW = tapeNeedsGrad(tpOpt, w);
+  let needB = tapeNeedsGrad(tpOpt, b);
+  customVjp([x, w, b], out, (g: Tensor) -> {
+    if (isCuda(g.device)) {
+      let gx = allocMaybeZeroOn(xd.shape, g.device, partial);
+      let gw = allocTensorOn(wd.shape, g.device);
+      let gb = allocTensorOn(bSh, g.device);
+      cudaLayerNormBwd(devId(g.device), xd.buf, wd.buf, g.buf, gx.buf, gw.buf, gb.buf, rows, dim, eps);
+      [gx, gw, gb]
+    } else if (isMetal(g.device)) {
+      let gx = if (needX) allocMaybeZeroOn(xd.shape, g.device, partial) else g;
+      let gw = if (needW) allocTensorOn(wd.shape, g.device) else g;
+      let gb = if (needB) allocTensorOn(bSh, g.device) else g;
+      metalLayerNormBwdEx(xd.gpuBuf, wd.gpuBuf, g.gpuBuf, gx.gpuBuf, gw.gpuBuf, gb.gpuBuf, rows, dim, eps, needX, needW, needB);
+      [gx, gw, gb]
+    } else {
+      let gx = if (needX) allocMaybeZeroOn(xd.shape, g.device, partial) else g;
+      let gw = if (needW) allocTensorOn(wd.shape, g.device) else g;
+      let gb = if (needB) allocTensorOn(bSh, g.device) else g;
+      cpuLayerNormBwdEx(xd.buf, wd.buf, g.buf, gx.buf, gw.buf, gb.buf, rows, dim, eps, needX, needW, needB);
+      [gx, gw, gb]
+    }
+  })
 }
 
 pub def l2NormLast(x0: Tensor, eps: Float): Tensor = {
-    let x = materializeSymbolic(x0);
-    let cols = dimAt(x.shape, len(x.shape) - 1);
-    let rows = requireDivRows("l2NormLast", x.numel, cols);
-    let out = allocTensorOn(x.shape, x.device);
-    if (isCuda(x.device)) cudaL2NormLastFwd(devId(x.device), x.buf, out.buf, rows, cols, eps)
-    else if (isMetal(x.device)) metalL2NormLastFwd(x.gpuBuf, out.gpuBuf, rows, cols, eps)
-    else cpuL2NormLastFwd(x.buf, out.buf, rows, cols, eps);
-    let xd = detach(x);
-    customVjp([x], out, (g: Tensor) -> {
-        let gx = allocTensorOn(xd.shape, g.device);
-        if (isCuda(g.device)) cudaL2NormLastBwd(devId(g.device), xd.buf, g.buf, gx.buf, rows, cols, eps)
-        else if (isMetal(g.device)) metalL2NormLastBwd(xd.gpuBuf, g.gpuBuf, gx.gpuBuf, rows, cols, eps)
-        else cpuL2NormLastBwd(xd.buf, g.buf, gx.buf, rows, cols, eps);
-        [gx]
-    })
+  let x = materializeSymbolic(x0);
+  let cols = dimAt(x.shape, len(x.shape) - 1);
+  let rows = requireDivRows("l2NormLast", x.numel, cols);
+  let out = allocTensorOn(x.shape, x.device);
+  if (isCuda(x.device)) cudaL2NormLastFwd(devId(x.device), x.buf, out.buf, rows, cols, eps)
+  else if (isMetal(x.device)) metalL2NormLastFwd(x.gpuBuf, out.gpuBuf, rows, cols, eps)
+  else cpuL2NormLastFwd(x.buf, out.buf, rows, cols, eps);
+  let xd = detach(x);
+  customVjp([x], out, (g: Tensor) -> {
+    let gx = allocTensorOn(xd.shape, g.device);
+    if (isCuda(g.device)) cudaL2NormLastBwd(devId(g.device), xd.buf, g.buf, gx.buf, rows, cols, eps)
+    else if (isMetal(g.device)) metalL2NormLastBwd(xd.gpuBuf, g.gpuBuf, gx.gpuBuf, rows, cols, eps)
+    else cpuL2NormLastBwd(xd.buf, g.buf, gx.buf, rows, cols, eps);
+    [gx]
+  })
 }
 
 pub def softmax(x0: Tensor): Tensor = {
-    let x = materializeSymbolic(x0);
-    let cols = dimAt(x.shape, len(x.shape) - 1);
-    let rows = requireDivRows("softmax", x.numel, cols);
-    let out = allocTensorOn(x.shape, x.device);
-    if (isCuda(x.device)) cudaSoftmaxFwd(devId(x.device), x.buf, out.buf, rows, cols)
-    else if (isMetal(x.device)) metalSoftmaxFwd(x.gpuBuf, out.gpuBuf, rows, cols)
-    else cpuSoftmaxFwd(x.buf, out.buf, rows, cols);
-    let yd = detach(out);
-    customVjp([x], out, (g: Tensor) -> {
-        let gx = allocTensorOn(yd.shape, g.device);
-        if (isCuda(g.device)) cudaSoftmaxBwd(devId(g.device), yd.buf, g.buf, gx.buf, rows, cols)
-        else if (isMetal(g.device)) metalSoftmaxBwd(yd.gpuBuf, g.gpuBuf, gx.gpuBuf, rows, cols)
-        else cpuSoftmaxBwd(yd.buf, g.buf, gx.buf, rows, cols);
-        [gx]
-    })
+  let x = materializeSymbolic(x0);
+  let cols = dimAt(x.shape, len(x.shape) - 1);
+  let rows = requireDivRows("softmax", x.numel, cols);
+  let out = allocTensorOn(x.shape, x.device);
+  if (isCuda(x.device)) cudaSoftmaxFwd(devId(x.device), x.buf, out.buf, rows, cols)
+  else if (isMetal(x.device)) metalSoftmaxFwd(x.gpuBuf, out.gpuBuf, rows, cols)
+  else cpuSoftmaxFwd(x.buf, out.buf, rows, cols);
+  let yd = detach(out);
+  customVjp([x], out, (g: Tensor) -> {
+    let gx = allocTensorOn(yd.shape, g.device);
+    if (isCuda(g.device)) cudaSoftmaxBwd(devId(g.device), yd.buf, g.buf, gx.buf, rows, cols)
+    else if (isMetal(g.device)) metalSoftmaxBwd(yd.gpuBuf, g.gpuBuf, gx.gpuBuf, rows, cols)
+    else cpuSoftmaxBwd(yd.buf, g.buf, gx.buf, rows, cols);
+    [gx]
+  })
 }
 
 pub def logSoftmax(x: Tensor): Tensor = sub(x, unsqueeze(logSumExpLast(x), -1))
 
 pub def crossEntropyIgnore(logits0: Tensor, targets: IntTensor, ignoreIndex: Int): Tensor = {
-    let logits = materializeSymbolic(logits0);
-    let vocab = dimAt(logits.shape, len(logits.shape) - 1);
-    let rows = requireDivRows("crossEntropyIgnore", logits.numel, vocab);
-    let lse = allocTensorOn([rows], logits.device);
-    let (lossVal, valid) = if (isCuda(logits.device)) cudaCrossEntropyFwd(devId(logits.device), logits.buf, targets.buf, lse.buf, rows, vocab, ignoreIndex)
-                           else { syncDevice(logits.device); cpuCrossEntropyFwd(logits.buf, targets.buf, lse.buf, rows, vocab, ignoreIndex) };
-    let out = fullOn([1], lossVal, logits.device);
-    let ld = detach(logits);
-    customVjp([logits], out, (g: Tensor) -> {
-        let gl = allocTensorOn(ld.shape, ld.device);
-        if (isCuda(ld.device)) cudaCrossEntropyBwd(devId(ld.device), ld.buf, lse.buf, targets.buf, item(g), gl.buf, rows, vocab, ignoreIndex, valid)
-        else { syncDevice(ld.device); cpuCrossEntropyBwd(ld.buf, lse.buf, targets.buf, item(g), gl.buf, rows, vocab, ignoreIndex, valid) };
-        [gl]
-    })
+  let logits = materializeSymbolic(logits0);
+  let vocab = dimAt(logits.shape, len(logits.shape) - 1);
+  let rows = requireDivRows("crossEntropyIgnore", logits.numel, vocab);
+  let lse = allocTensorOn([rows], logits.device);
+  let (lossVal, valid) = if (isCuda(logits.device)) cudaCrossEntropyFwd(devId(logits.device), logits.buf, targets.buf, lse.buf, rows, vocab, ignoreIndex)
+    else { syncDevice(logits.device); cpuCrossEntropyFwd(logits.buf, targets.buf, lse.buf, rows, vocab, ignoreIndex) };
+  let out = fullOn([1], lossVal, logits.device);
+  let ld = detach(logits);
+  customVjp([logits], out, (g: Tensor) -> {
+    let gl = allocTensorOn(ld.shape, ld.device);
+    if (isCuda(ld.device)) cudaCrossEntropyBwd(devId(ld.device), ld.buf, lse.buf, targets.buf, item(g), gl.buf, rows, vocab, ignoreIndex, valid)
+    else { syncDevice(ld.device); cpuCrossEntropyBwd(ld.buf, lse.buf, targets.buf, item(g), gl.buf, rows, vocab, ignoreIndex, valid) };
+    [gl]
+  })
 }
 
 pub def crossEntropy(logits: Tensor, targets: IntTensor): Tensor =
-    crossEntropyIgnore(logits, targets, -100)
+  crossEntropyIgnore(logits, targets, -100)
 
 def copyAtDevice(dev: Device, dst: ForeignPtr, dstOff: Int, src: ForeignPtr, srcOff: Int, n: Int): Void =
-    if (isCuda(dev)) cudaCopyAt(devId(dev), dst, dstOff, src, srcOff, n)
-    else { syncDevice(dev); cpuCopyAt(dst, dstOff, src, srcOff, n) }
+  if (isCuda(dev)) cudaCopyAt(devId(dev), dst, dstOff, src, srcOff, n)
+  else { syncDevice(dev); cpuCopyAt(dst, dstOff, src, srcOff, n) }
 
 // Chunked / Cut Cross-Entropy: computes `crossEntropyIgnore(matmulNT(h, w), targets, ignoreIndex)`
 // in chunks of `chunkRows` rows without ever materializing full `[rows, vocab]` logits/gLogits!
 pub def fusedLinearCrossEntropyChunked(h0: Tensor, w0: Tensor, targets: IntTensor, ignoreIndex: Int, chunkRows: Int): Tensor = {
-    let h = materializeSymbolic(h0);
-    let w = materializeSymbolic(w0);
-    let vocab = dimAt(w.shape, 0);
-    let dim = dimAt(w.shape, 1);
-    let rows = requireDivRows("fusedLinearCrossEntropyChunked", h.numel, dim);
-    let partial = rows * dim < h.numel;
-    let dev = h.device;
-    let csz = if (chunkRows > 0 && chunkRows < rows) chunkRows else rows;
-    let lseChunks = vecNew();
-    let totalLoss = cellNew(0.0);
-    let totalValid = cellNew(0);
+  let h = materializeSymbolic(h0);
+  let w = materializeSymbolic(w0);
+  let vocab = dimAt(w.shape, 0);
+  let dim = dimAt(w.shape, 1);
+  let rows = requireDivRows("fusedLinearCrossEntropyChunked", h.numel, dim);
+  let partial = rows * dim < h.numel;
+  let dev = h.device;
+  let csz = if (chunkRows > 0 && chunkRows < rows) chunkRows else rows;
+  let lseChunks = vecNew();
+  let totalLoss = cellNew(0.0);
+  let totalValid = cellNew(0);
 
-    let logitsBuf = allocTensorOn([csz, vocab], dev);
-    let hChunkBuf = allocTensorOn([csz, dim], dev);
-    let tChunkBuf = allocTensorOn([csz], dev);
+  let logitsBuf = allocTensorOn([csz, vocab], dev);
+  let hChunkBuf = allocTensorOn([csz, dim], dev);
+  let tChunkBuf = allocTensorOn([csz], dev);
 
-    let off = cellNew(0);
-    while (cellGet(off) < rows) {
-        let start = cellGet(off);
-        let cur = if (start + csz <= rows) csz else rows - start;
-        copyAtDevice(dev, hChunkBuf.buf, 0, h.buf, start * dim, cur * dim);
-        copyAtDevice(dev, tChunkBuf.buf, 0, targets.buf, start, cur);
-        dispatchSgemm(false, true, cur, vocab, dim, hChunkBuf, w, logitsBuf);
-        let lseC = allocTensorOn([cur], dev);
-        let (lossC, validC) = if (isCuda(dev)) cudaCrossEntropyFwd(devId(dev), logitsBuf.buf, tChunkBuf.buf, lseC.buf, cur, vocab, ignoreIndex)
-                              else { syncDevice(dev); cpuCrossEntropyFwd(logitsBuf.buf, tChunkBuf.buf, lseC.buf, cur, vocab, ignoreIndex) };
-        cellSet(totalLoss, cellGet(totalLoss) + lossC * intToFloat(validC));
-        cellSet(totalValid, cellGet(totalValid) + validC);
-        vecPush(lseChunks, lseC);
-        cellSet(off, start + cur)
+  let off = cellNew(0);
+  while (cellGet(off) < rows) {
+    let start = cellGet(off);
+    let cur = if (start + csz <= rows) csz else rows - start;
+    copyAtDevice(dev, hChunkBuf.buf, 0, h.buf, start * dim, cur * dim);
+    copyAtDevice(dev, tChunkBuf.buf, 0, targets.buf, start, cur);
+    dispatchSgemm(false, true, cur, vocab, dim, hChunkBuf, w, logitsBuf);
+    let lseC = allocTensorOn([cur], dev);
+    let (lossC, validC) = if (isCuda(dev)) cudaCrossEntropyFwd(devId(dev), logitsBuf.buf, tChunkBuf.buf, lseC.buf, cur, vocab, ignoreIndex)
+      else { syncDevice(dev); cpuCrossEntropyFwd(logitsBuf.buf, tChunkBuf.buf, lseC.buf, cur, vocab, ignoreIndex) };
+    cellSet(totalLoss, cellGet(totalLoss) + lossC * intToFloat(validC));
+    cellSet(totalValid, cellGet(totalValid) + validC);
+    vecPush(lseChunks, lseC);
+    cellSet(off, start + cur)
+  };
+
+  let validAll = cellGet(totalValid);
+  let meanLoss = if (validAll > 0) cellGet(totalLoss) / intToFloat(validAll) else 0.0;
+  let out = fullOn([1], meanLoss, dev);
+  let hd = detach(h);
+  let wd = detach(w);
+  let tpOpt = findActiveTape([h, w]);
+  let needH = tapeNeedsGrad(tpOpt, h);
+  let needW = tapeNeedsGrad(tpOpt, w);
+  customVjp([h, w], out, (g: Tensor) -> {
+    let gLoss = item(g);
+    let gh = if (needH) allocMaybeZeroOn(hd.shape, dev, partial) else g;
+    let gw = if (needW) zerosOn(wd.shape, dev) else g;
+    let bLogits = allocTensorOn([csz, vocab], dev);
+    let bH = allocTensorOn([csz, dim], dev);
+    let bT = allocTensorOn([csz], dev);
+    let bGh = if (needH) allocTensorOn([csz, dim], dev) else g;
+    let boff = cell 0;
+    let cidx = cell 0;
+    while (@boff < rows) {
+      let start = @boff;
+      let cur = if (start + csz <= rows) csz else rows - start;
+      copyAtDevice(dev, bH.buf, 0, hd.buf, start * dim, cur * dim);
+      copyAtDevice(dev, bT.buf, 0, targets.buf, start, cur);
+      dispatchSgemm(false, true, cur, vocab, dim, bH, wd, bLogits);
+      match vecGet(lseChunks, @cidx) {
+        Some(lseC) -> {
+          if (isCuda(dev)) cudaCrossEntropyBwd(devId(dev), bLogits.buf, lseC.buf, bT.buf, gLoss, bLogits.buf, cur, vocab, ignoreIndex, validAll)
+          else { syncDevice(dev); cpuCrossEntropyBwd(bLogits.buf, lseC.buf, bT.buf, gLoss, bLogits.buf, cur, vocab, ignoreIndex, validAll) }
+        },
+        None -> (),
+      };
+      if (needH) {
+        dispatchSgemm(false, false, cur, dim, vocab, bLogits, wd, bGh);
+        copyAtDevice(dev, gh.buf, start * dim, bGh.buf, 0, cur * dim)
+      } else ();
+      if (needW) {
+        dispatchSgemmBeta(true, false, vocab, dim, cur, 1.0, bLogits, bH, gw)
+      } else ();
+      boff <- start + cur;
+      cidx <- @cidx + 1
     };
-
-    let validAll = cellGet(totalValid);
-    let meanLoss = if (validAll > 0) cellGet(totalLoss) / intToFloat(validAll) else 0.0;
-    let out = fullOn([1], meanLoss, dev);
-    let hd = detach(h);
-    let wd = detach(w);
-    let tpOpt = findActiveTape([h, w]);
-    let needH = tapeNeedsGrad(tpOpt, h);
-    let needW = tapeNeedsGrad(tpOpt, w);
-    customVjp([h, w], out, (g: Tensor) -> {
-        let gLoss = item(g);
-        let gh = if (needH) allocMaybeZeroOn(hd.shape, dev, partial) else g;
-        let gw = if (needW) zerosOn(wd.shape, dev) else g;
-        let bLogits = allocTensorOn([csz, vocab], dev);
-        let bH = allocTensorOn([csz, dim], dev);
-        let bT = allocTensorOn([csz], dev);
-        let bGh = if (needH) allocTensorOn([csz, dim], dev) else g;
-        let boff = cell 0;
-        let cidx = cell 0;
-        while (@boff < rows) {
-            let start = @boff;
-            let cur = if (start + csz <= rows) csz else rows - start;
-            copyAtDevice(dev, bH.buf, 0, hd.buf, start * dim, cur * dim);
-            copyAtDevice(dev, bT.buf, 0, targets.buf, start, cur);
-            dispatchSgemm(false, true, cur, vocab, dim, bH, wd, bLogits);
-            match vecGet(lseChunks, @cidx) {
-                Some(lseC) -> {
-                    if (isCuda(dev)) cudaCrossEntropyBwd(devId(dev), bLogits.buf, lseC.buf, bT.buf, gLoss, bLogits.buf, cur, vocab, ignoreIndex, validAll)
-                    else { syncDevice(dev); cpuCrossEntropyBwd(bLogits.buf, lseC.buf, bT.buf, gLoss, bLogits.buf, cur, vocab, ignoreIndex, validAll) }
-                },
-                None -> (),
-            };
-            if (needH) {
-                dispatchSgemm(false, false, cur, dim, vocab, bLogits, wd, bGh);
-                copyAtDevice(dev, gh.buf, start * dim, bGh.buf, 0, cur * dim)
-            } else ();
-            if (needW) {
-                dispatchSgemmBeta(true, false, vocab, dim, cur, 1.0, bLogits, bH, gw)
-            } else ();
-            boff <- start + cur;
-            cidx <- @cidx + 1
-        };
-        [gh, gw]
-    })
+    [gh, gw]
+  })
 }
 
 pub def fusedLinearCrossEntropy(h: Tensor, w: Tensor, targets: IntTensor, ignoreIndex: Int): Tensor =
-    fusedLinearCrossEntropyChunked(h, w, targets, ignoreIndex, 512)
+  fusedLinearCrossEntropyChunked(h, w, targets, ignoreIndex, 512)
 
 pub def mseLoss(pred: Tensor, target: Tensor): Tensor =
-    meanAll(square(sub(pred, target)))
+  meanAll(square(sub(pred, target)))
 
 pub def embedding(table0: Tensor, ids: IntTensor): Tensor = {
-    let table = materializeSymbolic(table0);
-    let vocab = dimAt(table.shape, 0);
-    let dim = dimAt(table.shape, 1);
-    let nIds = ids.numel;
-    let outShape = listRev(Cons(dim, listRev(ids.shape)));
-    let out = allocTensorOn(outShape, table.device);
-    if (isCuda(table.device)) cudaEmbeddingFwd(devId(table.device), table.buf, ids.buf, out.buf, nIds, dim)
-    else { syncDevice(table.device); cpuEmbeddingFwd(table.buf, ids.buf, out.buf, nIds, dim) };
-    customVjp([table], out, (g: Tensor) -> {
-        let gt = allocTensorOn([vocab, dim], table.device);
-        if (isCuda(table.device)) cudaEmbeddingBwd(devId(table.device), ids.buf, g.buf, gt.buf, nIds, vocab, dim)
-        else { syncDevice(g.device); cpuEmbeddingBwd(ids.buf, g.buf, gt.buf, nIds, vocab, dim) };
-        [gt]
-    })
+  let table = materializeSymbolic(table0);
+  let vocab = dimAt(table.shape, 0);
+  let dim = dimAt(table.shape, 1);
+  let nIds = ids.numel;
+  let outShape = listRev(Cons(dim, listRev(ids.shape)));
+  let out = allocTensorOn(outShape, table.device);
+  if (isCuda(table.device)) cudaEmbeddingFwd(devId(table.device), table.buf, ids.buf, out.buf, nIds, dim)
+  else { syncDevice(table.device); cpuEmbeddingFwd(table.buf, ids.buf, out.buf, nIds, dim) };
+  customVjp([table], out, (g: Tensor) -> {
+    let gt = allocTensorOn([vocab, dim], table.device);
+    if (isCuda(table.device)) cudaEmbeddingBwd(devId(table.device), ids.buf, g.buf, gt.buf, nIds, vocab, dim)
+    else { syncDevice(g.device); cpuEmbeddingBwd(ids.buf, g.buf, gt.buf, nIds, vocab, dim) };
+    [gt]
+  })
 }
 
 pub def rope(x0: Tensor, theta: Float): Tensor = {
-    let x = materializeSymbolic(x0);
-    let b = dimAt(x.shape, 0);
-    let s = dimAt(x.shape, 1);
-    let h = dimAt(x.shape, 2);
-    let hd = dimAt(x.shape, 3);
-    let out = allocTensorOn(x.shape, x.device);
-    if (isCuda(x.device)) cudaRope(devId(x.device), x.buf, out.buf, b, s, h, hd, theta, false)
-    else if (isMetal(x.device)) metalRope(x.gpuBuf, out.gpuBuf, b, s, h, hd, theta, false)
-    else cpuRope(x.buf, out.buf, b, s, h, hd, theta, false);
-    customVjp([x], out, (g: Tensor) -> {
-        let gx = allocTensorOn([b, s, h, hd], g.device);
-        if (isCuda(g.device)) cudaRope(devId(g.device), g.buf, gx.buf, b, s, h, hd, theta, true)
-        else if (isMetal(g.device)) metalRope(g.gpuBuf, gx.gpuBuf, b, s, h, hd, theta, true)
-        else cpuRope(g.buf, gx.buf, b, s, h, hd, theta, true);
-        [gx]
-    })
+  let x = materializeSymbolic(x0);
+  let b = dimAt(x.shape, 0);
+  let s = dimAt(x.shape, 1);
+  let h = dimAt(x.shape, 2);
+  let hd = dimAt(x.shape, 3);
+  let out = allocTensorOn(x.shape, x.device);
+  if (isCuda(x.device)) cudaRope(devId(x.device), x.buf, out.buf, b, s, h, hd, theta, false)
+  else if (isMetal(x.device)) metalRope(x.gpuBuf, out.gpuBuf, b, s, h, hd, theta, false)
+  else cpuRope(x.buf, out.buf, b, s, h, hd, theta, false);
+  customVjp([x], out, (g: Tensor) -> {
+    let gx = allocTensorOn([b, s, h, hd], g.device);
+    if (isCuda(g.device)) cudaRope(devId(g.device), g.buf, gx.buf, b, s, h, hd, theta, true)
+    else if (isMetal(g.device)) metalRope(g.gpuBuf, gx.gpuBuf, b, s, h, hd, theta, true)
+    else cpuRope(g.buf, gx.buf, b, s, h, hd, theta, true);
+    [gx]
+  })
 }
 
 pub def causalMask(scores0: Tensor): Tensor = {
-    let scores = materializeSymbolic(scores0);
-    let bh = dimAt(scores.shape, 0);
-    let seq = dimAt(scores.shape, 1);
-    let out = cloneTensor(scores);
-    if (isCuda(scores.device)) cudaCausalMaskAdd(devId(scores.device), out.buf, bh, seq)
-    else if (isMetal(scores.device)) metalCausalMaskAdd(out.gpuBuf, bh, seq)
-    else cpuCausalMaskAdd(out.buf, bh, seq);
-    customVjp([scores], out, (g: Tensor) -> [g])
+  let scores = materializeSymbolic(scores0);
+  let bh = dimAt(scores.shape, 0);
+  let seq = dimAt(scores.shape, 1);
+  let out = cloneTensor(scores);
+  if (isCuda(scores.device)) cudaCausalMaskAdd(devId(scores.device), out.buf, bh, seq)
+  else if (isMetal(scores.device)) metalCausalMaskAdd(out.gpuBuf, bh, seq)
+  else cpuCausalMaskAdd(out.buf, bh, seq);
+  customVjp([scores], out, (g: Tensor) -> [g])
 }

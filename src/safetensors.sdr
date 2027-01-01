@@ -30,145 +30,145 @@ extern noalloc "memcpy" def c_memcpy_to_scoped(dst: local Ptr, src: local Ptr, n
 // ============================================================================
 
 pub concept StateDict a {
-    def collectState(prefix: String, x: a, out: Vec (String, Tensor)): Void,
-    def loadState(prefix: String, x: a, tbl: Map String Tensor, errOut: Cell (Option String)): a
+  def collectState(prefix: String, x: a, out: Vec (String, Tensor)): Void,
+  def loadState(prefix: String, x: a, tbl: Map String Tensor, errOut: Cell (Option String)): a
 }
 
 verified def joinKey(prefix: String, seg: String): String =
-    if (strLen(prefix) == 0) seg else prefix + "." + seg
+  if (strLen(prefix) == 0) seg else prefix + "." + seg
 
 instance StateDict Tensor {
-    def collectState(prefix, t, out) = vecPush(out, (prefix, t))
-    def loadState(prefix, t, tbl, errOut) = match mapGet(tbl, prefix) {
-        Some(loaded) -> toDevice(loaded, tensorDevice(t)),
-        None -> {
-            match cellGet(errOut) {
-                None -> cellSet(errOut, Some("Missing tensor key in safetensors: " + prefix)),
-                Some(_) -> (),
-            };
-            t
-        },
-    }
+  def collectState(prefix, t, out) = vecPush(out, (prefix, t))
+  def loadState(prefix, t, tbl, errOut) = match mapGet(tbl, prefix) {
+    Some(loaded) -> toDevice(loaded, tensorDevice(t)),
+    None -> {
+      match cellGet(errOut) {
+        None -> cellSet(errOut, Some("Missing tensor key in safetensors: " + prefix)),
+        Some(_) -> (),
+      };
+      t
+    },
+  }
 }
 
 instance StateDict Unit {
-    def collectState(_, _, _) = ()
-    def loadState(_, u, _, _) = u
+  def collectState(_, _, _) = ()
+  def loadState(_, u, _, _) = u
 }
 
 instance (KnownLabel l, StateDict a) => StateDict (Field l a) {
-    def collectState(prefix, x, out) = {
-        let k = fieldName(x);
-        match x {
-            Field(v) -> collectState(joinKey(prefix, k), v, out),
-        }
+  def collectState(prefix, x, out) = {
+    let k = fieldName(x);
+    match x {
+      Field(v) -> collectState(joinKey(prefix, k), v, out),
     }
-    def loadState(prefix, x, tbl, errOut) = {
-        let k = fieldName(x);
-        match x {
-            Field(v) -> Field(loadState(joinKey(prefix, k), v, tbl, errOut)),
-        }
+  }
+  def loadState(prefix, x, tbl, errOut) = {
+    let k = fieldName(x);
+    match x {
+      Field(v) -> Field(loadState(joinKey(prefix, k), v, tbl, errOut)),
     }
+  }
 }
 
 instance (StateDict a) => StateDict (Ctor l a) {
-    def collectState(prefix, x, out) = match x {
-        Ctor(v) -> collectState(prefix, v, out),
-    }
-    def loadState(prefix, x, tbl, errOut) = match x {
-        Ctor(v) -> Ctor(loadState(prefix, v, tbl, errOut)),
-    }
+  def collectState(prefix, x, out) = match x {
+    Ctor(v) -> collectState(prefix, v, out),
+  }
+  def loadState(prefix, x, tbl, errOut) = match x {
+    Ctor(v) -> Ctor(loadState(prefix, v, tbl, errOut)),
+  }
 }
 
 instance (StateDict a, StateDict b) => StateDict (Prod a b) {
-    def collectState(prefix, x, out) = match x {
-        Prod(a, b) -> {
-            collectState(prefix, a, out);
-            collectState(prefix, b, out)
-        },
-    }
-    def loadState(prefix, x, tbl, errOut) = match x {
-        Prod(a, b) -> Prod(loadState(prefix, a, tbl, errOut), loadState(prefix, b, tbl, errOut)),
-    }
+  def collectState(prefix, x, out) = match x {
+    Prod(a, b) -> {
+      collectState(prefix, a, out);
+      collectState(prefix, b, out)
+    },
+  }
+  def loadState(prefix, x, tbl, errOut) = match x {
+    Prod(a, b) -> Prod(loadState(prefix, a, tbl, errOut), loadState(prefix, b, tbl, errOut)),
+  }
 }
 
 instance (StateDict a, StateDict b) => StateDict (Sum a b) {
-    def collectState(prefix, x, out) = match x {
-        InL(a) -> collectState(prefix, a, out),
-        InR(b) -> collectState(prefix, b, out),
-    }
-    def loadState(prefix, x, tbl, errOut) = match x {
-        InL(a) -> InL(loadState(prefix, a, tbl, errOut)),
-        InR(b) -> InR(loadState(prefix, b, tbl, errOut)),
-    }
+  def collectState(prefix, x, out) = match x {
+    InL(a) -> collectState(prefix, a, out),
+    InR(b) -> collectState(prefix, b, out),
+  }
+  def loadState(prefix, x, tbl, errOut) = match x {
+    InL(a) -> InL(loadState(prefix, a, tbl, errOut)),
+    InR(b) -> InR(loadState(prefix, b, tbl, errOut)),
+  }
 }
 
 instance (StateDict a) => StateDict (List a) {
-    def collectState(prefix, xs, out) = {
-        let cur = cellNew(xs);
-        let idx = cellNew(0);
-        while (match cellGet(cur) { Nil -> false, _ -> true }) {
-            match cellGet(cur) {
-                Cons(h, r) -> {
-                    collectState(joinKey(prefix, intToStr(cellGet(idx))), h, out);
-                    cellSet(idx, cellGet(idx) + 1);
-                    cellSet(cur, r)
-                },
-                Nil -> (),
-            }
-        }
+  def collectState(prefix, xs, out) = {
+    let cur = cellNew(xs);
+    let idx = cellNew(0);
+    while (match cellGet(cur) { Nil -> false, _ -> true }) {
+      match cellGet(cur) {
+        Cons(h, r) -> {
+          collectState(joinKey(prefix, intToStr(cellGet(idx))), h, out);
+          cellSet(idx, cellGet(idx) + 1);
+          cellSet(cur, r)
+        },
+        Nil -> (),
+      }
     }
-    def loadState(prefix, xs, tbl, errOut) = {
-        let cur = cellNew(xs);
-        let idx = cellNew(0);
-        let acc = cellNew(Nil);
-        while (match cellGet(cur) { Nil -> false, _ -> true }) {
-            match cellGet(cur) {
-                Cons(h, r) -> {
-                    let lh = loadState(joinKey(prefix, intToStr(cellGet(idx))), h, tbl, errOut);
-                    cellSet(acc, Cons(lh, cellGet(acc)));
-                    cellSet(idx, cellGet(idx) + 1);
-                    cellSet(cur, r)
-                },
-                Nil -> (),
-            }
-        };
-        listRev(cellGet(acc))
-    }
+  }
+  def loadState(prefix, xs, tbl, errOut) = {
+    let cur = cellNew(xs);
+    let idx = cellNew(0);
+    let acc = cellNew(Nil);
+    while (match cellGet(cur) { Nil -> false, _ -> true }) {
+      match cellGet(cur) {
+        Cons(h, r) -> {
+          let lh = loadState(joinKey(prefix, intToStr(cellGet(idx))), h, tbl, errOut);
+          cellSet(acc, Cons(lh, cellGet(acc)));
+          cellSet(idx, cellGet(idx) + 1);
+          cellSet(cur, r)
+        },
+        Nil -> (),
+      }
+    };
+    listRev(cellGet(acc))
+  }
 }
 
 instance (StateDict a) => StateDict (Option a) {
-    def collectState(prefix, opt, out) = match opt {
-        Some(v) -> collectState(prefix, v, out),
-        None -> (),
-    }
-    def loadState(prefix, opt, tbl, errOut) = match opt {
-        Some(v) -> Some(loadState(prefix, v, tbl, errOut)),
-        None -> None,
-    }
+  def collectState(prefix, opt, out) = match opt {
+    Some(v) -> collectState(prefix, v, out),
+    None -> (),
+  }
+  def loadState(prefix, opt, tbl, errOut) = match opt {
+    Some(v) -> Some(loadState(prefix, v, tbl, errOut)),
+    None -> None,
+  }
 }
 
 instance StateDict Int {
-    def collectState(_, _, _) = ()
-    def loadState(_, x, _, _) = x
+  def collectState(_, _, _) = ()
+  def loadState(_, x, _, _) = x
 }
 instance StateDict Float {
-    def collectState(_, _, _) = ()
-    def loadState(_, x, _, _) = x
+  def collectState(_, _, _) = ()
+  def loadState(_, x, _, _) = x
 }
 instance StateDict Bool {
-    def collectState(_, _, _) = ()
-    def loadState(_, x, _, _) = x
+  def collectState(_, _, _) = ()
+  def loadState(_, x, _, _) = x
 }
 instance StateDict String {
-    def collectState(_, _, _) = ()
-    def loadState(_, x, _, _) = x
+  def collectState(_, _, _) = ()
+  def loadState(_, x, _, _) = x
 }
 
 pub def (StateDict m) => stateDictList(model: m): List (String, Tensor) = {
-    let out = vecNew();
-    collectState("", model, out);
-    vecToList(out)
+  let out = vecNew();
+  collectState("", model, out);
+  vecToList(out)
 }
 
 // ============================================================================
@@ -176,128 +176,119 @@ pub def (StateDict m) => stateDictList(model: m): List (String, Tensor) = {
 // ============================================================================
 
 pub def (StateDict m) => saveSafetensors(path: String, model: m): Result Int String = {
-    let entries = stateDictList(model);
-    let headerFields = cellNew([("__metadata__", object([("format", strVal("pt")), ("framework", strVal("tensor.sdr"))]))]);
-    let hostTensors = vecNew();
-    let offset = cellNew(intToI64(0));
-    let cur = cellNew(entries);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
-            Cons((k, t), r) -> {
-                let ht = toDevice(t, Cpu);
-                let nbytes = intToI64(ht.numel) * intToI64(4);
-                let startOff = cellGet(offset);
-                let endOff = startOff + nbytes;
-                cellSet(offset, endOff);
-                let shVals = map(ht.shape, (d) -> i64Val(intToI64(d)));
-                let metaObj = object([
-                    ("dtype", strVal("F32")),
-                    ("shape", array(shVals)),
-                    ("data_offsets", array([i64Val(startOff), i64Val(endOff)])),
-                ]);
-                cellSet(headerFields, Cons((k, metaObj), cellGet(headerFields)));
-                vecPush(hostTensors, ht);
-                cellSet(cur, r)
-            },
-            Nil -> (),
-        }
-    };
-    let headerJson = stringify(object(listRev(cellGet(headerFields))));
-    let headerLen = intToI64(strLen(headerJson));
-    match c_fopen(path, "wb") {
-        None -> Err("Failed to open safetensors file for write: " + path),
-        Some(fp) -> {
-            let _ = sys.ffi.withStack(8, (sp) -> {
-                sys.ffi.writeI64Le(sp, intToI64(0), headerLen);
-                c_fwrite_buf(sp, intToI64(1), intToI64(8), fp)
-            });
-            let _ = c_fwrite_str(headerJson, intToI64(1), headerLen, fp);
-            let i = cellNew(0);
-            let count = vecLen(hostTensors);
-            while (cellGet(i) < count) {
-                match vecGet(hostTensors, cellGet(i)) {
-                    Some(ht) -> {
-                        let nb = intToI64(ht.numel) * intToI64(4);
-                        let _ = c_fwrite_buf(ht.buf, intToI64(1), nb, fp);
-                        ()
-                    },
-                    None -> (),
-                };
-                cellSet(i, cellGet(i) + 1)
-            };
-            let _ = c_fclose(fp);
-            Ok(count)
-        },
+  let entries = stateDictList(model);
+  let headerFields = cellNew([("__metadata__", object([("format", strVal("pt")), ("framework", strVal("tensor.sdr"))]))]);
+  let hostTensors = vecNew();
+  let offset = cellNew(intToI64(0));
+  let cur = cellNew(entries);
+  while (match cellGet(cur) { Nil -> false, _ -> true }) {
+    match cellGet(cur) {
+      Cons((k, t), r) -> {
+        let ht = toDevice(t, Cpu);
+        let nbytes = intToI64(ht.numel) * intToI64(4);
+        let startOff = cellGet(offset);
+        let endOff = startOff + nbytes;
+        cellSet(offset, endOff);
+        let shVals = map(ht.shape, (d) -> i64Val(intToI64(d)));
+        let metaObj = object([
+          ("dtype", strVal("F32")),
+          ("shape", array(shVals)),
+          ("data_offsets", array([i64Val(startOff), i64Val(endOff)])),
+        ]);
+        cellSet(headerFields, Cons((k, metaObj), cellGet(headerFields)));
+        vecPush(hostTensors, ht);
+        cellSet(cur, r)
+      },
+      Nil -> (),
     }
+  };
+  let headerJson = stringify(object(listRev(cellGet(headerFields))));
+  let headerLen = intToI64(strLen(headerJson));
+  match c_fopen(path, "wb") {
+    None -> Err("Failed to open safetensors file for write: " + path),
+    Some(fp) -> {
+      let _ = sys.ffi.withStack(8, (sp) -> {
+        sys.ffi.writeI64Le(sp, intToI64(0), headerLen);
+        c_fwrite_buf(sp, intToI64(1), intToI64(8), fp)
+      });
+      let _ = c_fwrite_str(headerJson, intToI64(1), headerLen, fp);
+      let i = cellNew(0);
+      let count = vecLen(hostTensors);
+      while (cellGet(i) < count) {
+        match vecGet(hostTensors, cellGet(i)) {
+          Some(ht) -> {
+            let nb = intToI64(ht.numel) * intToI64(4);
+            let _ = c_fwrite_buf(ht.buf, intToI64(1), nb, fp);
+            ()
+          },
+          None -> (),
+        };
+        cellSet(i, cellGet(i) + 1)
+      };
+      let _ = c_fclose(fp);
+      Ok(count)
+    },
+  }
 }
 
 verified def lookupObjField(fields: List (String, Value), key: String): Option Value = match fields {
-    Nil -> None,
-    Cons((k, v), r) -> if (k == key) Some(v) else lookupObjField(r, key),
+  Nil -> None,
+  Cons((k, v), r) -> if (k == key) Some(v) else lookupObjField(r, key),
 }
 
 pub verified def safeMulI64Bound(a: Int64, b: Int64, maxVal: Int64): Option Int64
-    ensures r -> match r {
-        Some(v) -> a >= intToI64(0) && b >= intToI64(0) && v >= intToI64(0) && v <= maxVal,
-        None -> true,
-    }
+  ensures r -> match r {
+    Some(v) -> a >= intToI64(0) && b >= intToI64(0) && v >= intToI64(0) && v <= maxVal,
+    None -> true,
+  }
 =
-    if (a < intToI64(0) || b < intToI64(0) || maxVal < intToI64(0)) None
-    else if (a == intToI64(0) || b == intToI64(0)) Some(intToI64(0))
-    else if (a <= maxVal / b) {
-        let prod = a * b;
-        if (prod >= intToI64(0) && prod <= maxVal) Some(prod) else None
-    }
-    else None
+  if (a < intToI64(0) || b < intToI64(0) || maxVal < intToI64(0)) None
+  else if (a == intToI64(0) || b == intToI64(0)) Some(intToI64(0))
+  else if (a <= maxVal / b) {
+    let prod = a * b;
+    if (prod >= intToI64(0) && prod <= maxVal) Some(prod) else None
+  }
+  else None
 
 verified def parseShapeDimsRec(vs: List Value, accRev: List Int, hasZero: Bool): Result (List Int, Bool) String = match vs {
-    Nil -> Ok((listRev(accRev), hasZero)),
-    Cons(VInt(d64), r) ->
-        if (d64 < intToI64(0) || d64 > intToI64(2147483647))
-            Err("Invalid safetensors tensor dimension")
-        else
-            parseShapeDimsRec(r, Cons(i64ToInt(d64), accRev), hasZero || d64 == intToI64(0)),
-    Cons(_, _) -> Err("Invalid non-integer dimension in safetensors shape"),
+  Nil -> Ok((listRev(accRev), hasZero)),
+  Cons(VInt(d64), r) ->
+    if (d64 < intToI64(0) || d64 > intToI64(2147483647))
+      Err("Invalid safetensors tensor dimension")
+    else
+      parseShapeDimsRec(r, Cons(i64ToInt(d64), accRev), hasZero || d64 == intToI64(0)),
+  Cons(_, _) -> Err("Invalid non-integer dimension in safetensors shape"),
 }
 
 verified def mulDimsBoundRec(dims: List Int, numelAcc: Int64): Result Int64 String = match dims {
-    Nil -> Ok(numelAcc),
-    Cons(d, r) -> match safeMulI64Bound(numelAcc, intToI64(d), intToI64(536870911)) {
-        Some(nextNumel) -> mulDimsBoundRec(r, nextNumel),
-        None -> Err("Safetensors tensor element count overflow"),
-    },
+  Nil -> Ok(numelAcc),
+  Cons(d, r) -> match safeMulI64Bound(numelAcc, intToI64(d), intToI64(536870911)) {
+    Some(nextNumel) -> mulDimsBoundRec(r, nextNumel),
+    None -> Err("Safetensors tensor element count overflow"),
+  },
 }
 
 pub verified def parseShapeChecked(vs: List Value): Result (List Int, Int64) String =
-    match parseShapeDimsRec(vs, Nil, false) {
+  match parseShapeDimsRec(vs, Nil, false) {
+    Err(msg) -> Err(msg),
+    Ok((sh, hasZero)) ->
+      if (hasZero) Ok((sh, intToI64(0)))
+      else match mulDimsBoundRec(sh, intToI64(1)) {
+        Ok(numel64) -> Ok((sh, numel64)),
         Err(msg) -> Err(msg),
-        Ok((sh, hasZero)) ->
-            if (hasZero) Ok((sh, intToI64(0)))
-            else match mulDimsBoundRec(sh, intToI64(1)) {
-                Ok(numel64) -> Ok((sh, numel64)),
-                Err(msg) -> Err(msg),
-            },
-    }
+      },
+  }
 
 verified def dtypeElemBytes(meta: List (String, Value)): Result Int String = match lookupObjField(meta, "dtype") {
-    Some(VStr(dt)) ->
-        if (dt == "F32") Ok(4)
-        else Err("Unsupported safetensors dtype (only F32 supported): " + dt),
-    None -> Err("Missing safetensors dtype field"),
-    Some(_) -> Err("Invalid safetensors dtype field"),
+  Some(VStr(dt)) ->
+    if (dt == "F32") Ok(4)
+    else Err("Unsupported safetensors dtype (only F32 supported): " + dt),
+  None -> Err("Missing safetensors dtype field"),
+  Some(_) -> Err("Invalid safetensors dtype field"),
 }
 
 pub verified def validSafetensorsSlice(dataBase: Int64, mmLen: Int64, sOff: Int64, eOff: Int64, expectedBytes: Int64): Bool
-    ensures r -> r ==> (
-        dataBase >= intToI64(8) &&
-        dataBase <= mmLen &&
-        sOff >= intToI64(0) &&
-        eOff >= sOff &&
-        eOff <= mmLen - dataBase &&
-        expectedBytes >= intToI64(0) &&
-        eOff - sOff == expectedBytes
-    )
-=
+  ensures r -> r ==> (
     dataBase >= intToI64(8) &&
     dataBase <= mmLen &&
     sOff >= intToI64(0) &&
@@ -305,98 +296,107 @@ pub verified def validSafetensorsSlice(dataBase: Int64, mmLen: Int64, sOff: Int6
     eOff <= mmLen - dataBase &&
     expectedBytes >= intToI64(0) &&
     eOff - sOff == expectedBytes
+  )
+=
+  dataBase >= intToI64(8) &&
+  dataBase <= mmLen &&
+  sOff >= intToI64(0) &&
+  eOff >= sOff &&
+  eOff <= mmLen - dataBase &&
+  expectedBytes >= intToI64(0) &&
+  eOff - sOff == expectedBytes
 
 def advancePtr64(p: Ptr, off: Int64): Ptr = {
-    let cur = cellNew(p);
-    let rem = cellNew(off);
-    let step = intToI64(1073741824);
-    while (cellGet(rem) > step) {
-        cellSet(cur, ptrOffset(cellGet(cur), 1073741824));
-        cellSet(rem, cellGet(rem) - step)
-    };
-    if (cellGet(rem) > intToI64(0)) ptrOffset(cellGet(cur), i64ToInt(cellGet(rem)))
-    else cellGet(cur)
+  let cur = cellNew(p);
+  let rem = cellNew(off);
+  let step = intToI64(1073741824);
+  while (cellGet(rem) > step) {
+    cellSet(cur, ptrOffset(cellGet(cur), 1073741824));
+    cellSet(rem, cellGet(rem) - step)
+  };
+  if (cellGet(rem) > intToI64(0)) ptrOffset(cellGet(cur), i64ToInt(cellGet(rem)))
+  else cellGet(cur)
 }
 
 pub def (StateDict m) => loadSafetensors(path: String, template: m): Result m String = {
-    let res = withMmap(path, (mm: local Mmap) -> {
-        let mmLen = mmapLen(mm);
-        if (mmLen < intToI64(8)) {
-            Err("Invalid safetensors file: shorter than 8-byte header length")
-        } else {
-            let hlenBytes = mmapReadBytes(mm, 0, 8);
-            let hlen = bytesWithPtr(hlenBytes, (p: local Ptr, _n: Int) -> readI64Le(p, 0));
-            if (hlen <= intToI64(0) || hlen > intToI64(104857600) || hlen > mmLen - intToI64(8)) {
-                Err("Invalid safetensors header length")
-            } else {
-                let hlenInt = i64ToInt(hlen);
-                let headerStr = mmapSliceToString(mm, 8, hlenInt);
-                let dataBase64 = intToI64(8) + hlen;
-                match parse(headerStr) {
-                    Err(e) -> Err("Safetensors JSON header error: " + e),
-                    Ok(VObj(entries)) -> {
-                        let tbl = mapNew();
-                        let parseErr: Cell (Option String) = cellNew(None);
-                        let cur = cellNew(entries);
-                        while (match cellGet(cur) { Nil -> false, _ -> match cellGet(parseErr) { None -> true, Some(_) -> false } }) {
-                            match cellGet(cur) {
-                                Cons((k, VObj(meta)), r) -> {
-                                    if (k != "__metadata__") {
-                                        match (lookupObjField(meta, "shape"), lookupObjField(meta, "data_offsets")) {
-                                            (Some(VArr(shVs)), Some(VArr(Cons(VInt(sOff), Cons(VInt(eOff), Nil))))) -> {
-                                                match (parseShapeChecked(shVs), dtypeElemBytes(meta)) {
-                                                    (Ok((sh, numel64)), Ok(elemBytes)) -> {
-                                                        match safeMulI64Bound(numel64, intToI64(elemBytes), intToI64(2147483647)) {
-                                                            Some(expectedBytes64) -> {
-                                                                if (validSafetensorsSlice(dataBase64, mmLen, sOff, eOff, expectedBytes64)) {
-                                                                    let t = allocTensorOn(sh, Cpu);
-                                                                    let bs = mmapReadBytes(mm, i64ToInt(dataBase64 + sOff), i64ToInt(expectedBytes64));
-                                                                    bytesWithPtr(bs, (srcPtr: local Ptr, _n: Int) -> {
-                                                                        let _ = c_memcpy_to_scoped(t.buf, srcPtr, expectedBytes64);
-                                                                        ()
-                                                                    });
-                                                                    mapInsert(tbl, k, t)
-                                                                } else {
-                                                                    cellSet(parseErr, Some("Invalid safetensors data_offsets/byte length for tensor: " + k))
-                                                                }
-                                                            },
-                                                            None -> cellSet(parseErr, Some("Safetensors tensor byte size exceeds 2 GiB limit: " + k)),
-                                                        }
-                                                    },
-                                                    (Err(msg), _) -> cellSet(parseErr, Some(msg + " (" + k + ")")),
-                                                    (_, Err(msg)) -> cellSet(parseErr, Some(msg + " (" + k + ")")),
-                                                }
-                                            },
-                                            _ -> cellSet(parseErr, Some("Invalid safetensors tensor metadata for key: " + k)),
-                                        }
-                                    } else ();
-                                    cellSet(cur, r)
-                                },
-                                Cons(_, r) -> cellSet(cur, r),
-                                Nil -> (),
-                            }
-                        };
-                        match cellGet(parseErr) {
-                            Some(msg) -> Err(msg),
-                            None -> {
-                                let errCell = cellNew(None);
-                                let restored = loadState("", template, tbl, errCell);
-                                match cellGet(errCell) {
-                                    Some(msg) -> Err(msg),
-                                    None -> Ok(restored),
+  let res = withMmap(path, (mm: local Mmap) -> {
+    let mmLen = mmapLen(mm);
+    if (mmLen < intToI64(8)) {
+      Err("Invalid safetensors file: shorter than 8-byte header length")
+    } else {
+      let hlenBytes = mmapReadBytes(mm, 0, 8);
+      let hlen = bytesWithPtr(hlenBytes, (p: local Ptr, _n: Int) -> readI64Le(p, 0));
+      if (hlen <= intToI64(0) || hlen > intToI64(104857600) || hlen > mmLen - intToI64(8)) {
+        Err("Invalid safetensors header length")
+      } else {
+        let hlenInt = i64ToInt(hlen);
+        let headerStr = mmapSliceToString(mm, 8, hlenInt);
+        let dataBase64 = intToI64(8) + hlen;
+        match parse(headerStr) {
+          Err(e) -> Err("Safetensors JSON header error: " + e),
+          Ok(VObj(entries)) -> {
+            let tbl = mapNew();
+            let parseErr: Cell (Option String) = cellNew(None);
+            let cur = cellNew(entries);
+            while (match cellGet(cur) { Nil -> false, _ -> match cellGet(parseErr) { None -> true, Some(_) -> false } }) {
+              match cellGet(cur) {
+                Cons((k, VObj(meta)), r) -> {
+                  if (k != "__metadata__") {
+                    match (lookupObjField(meta, "shape"), lookupObjField(meta, "data_offsets")) {
+                      (Some(VArr(shVs)), Some(VArr(Cons(VInt(sOff), Cons(VInt(eOff), Nil))))) -> {
+                        match (parseShapeChecked(shVs), dtypeElemBytes(meta)) {
+                          (Ok((sh, numel64)), Ok(elemBytes)) -> {
+                            match safeMulI64Bound(numel64, intToI64(elemBytes), intToI64(2147483647)) {
+                              Some(expectedBytes64) -> {
+                                if (validSafetensorsSlice(dataBase64, mmLen, sOff, eOff, expectedBytes64)) {
+                                  let t = allocTensorOn(sh, Cpu);
+                                  let bs = mmapReadBytes(mm, i64ToInt(dataBase64 + sOff), i64ToInt(expectedBytes64));
+                                  bytesWithPtr(bs, (srcPtr: local Ptr, _n: Int) -> {
+                                    let _ = c_memcpy_to_scoped(t.buf, srcPtr, expectedBytes64);
+                                    ()
+                                  });
+                                  mapInsert(tbl, k, t)
+                                } else {
+                                  cellSet(parseErr, Some("Invalid safetensors data_offsets/byte length for tensor: " + k))
                                 }
-                            },
+                              },
+                              None -> cellSet(parseErr, Some("Safetensors tensor byte size exceeds 2 GiB limit: " + k)),
+                            }
+                          },
+                          (Err(msg), _) -> cellSet(parseErr, Some(msg + " (" + k + ")")),
+                          (_, Err(msg)) -> cellSet(parseErr, Some(msg + " (" + k + ")")),
                         }
-                    },
-                    Ok(_) -> Err("Safetensors header root is not a JSON object"),
+                      },
+                      _ -> cellSet(parseErr, Some("Invalid safetensors tensor metadata for key: " + k)),
+                    }
+                  } else ();
+                  cellSet(cur, r)
+                },
+                Cons(_, r) -> cellSet(cur, r),
+                Nil -> (),
+              }
+            };
+            match cellGet(parseErr) {
+              Some(msg) -> Err(msg),
+              None -> {
+                let errCell = cellNew(None);
+                let restored = loadState("", template, tbl, errCell);
+                match cellGet(errCell) {
+                  Some(msg) -> Err(msg),
+                  None -> Ok(restored),
                 }
+              },
             }
+          },
+          Ok(_) -> Err("Safetensors header root is not a JSON object"),
         }
-    });
-    match res {
-        Ok(inner) -> inner,
-        Err(e) -> Err(e),
+      }
     }
+  });
+  match res {
+    Ok(inner) -> inner,
+    Err(e) -> Err(e),
+  }
 }
 
 // ============================================================================
@@ -404,30 +404,30 @@ pub def (StateDict m) => loadSafetensors(path: String, template: m): Result m St
 // ============================================================================
 
 pub data HfLlamaConfig {
-    vocabSize: Int,
-    hiddenSize: Int,
-    intermediateSize: Int,
-    numHiddenLayers: Int,
-    numAttentionHeads: Int,
-    rmsNormEps: Float,
-    ropeTheta: Float,
+  vocabSize: Int,
+  hiddenSize: Int,
+  intermediateSize: Int,
+  numHiddenLayers: Int,
+  numAttentionHeads: Int,
+  rmsNormEps: Float,
+  ropeTheta: Float,
 }
 
 pub def saveHfLlamaConfig(path: String, cfg: HfLlamaConfig): Result Void String = {
-    let doc = object([
-        "architectures" := ["LlamaForCausalLM"],
-        "model_type" := "llama",
-        "vocab_size" := cfg.vocabSize,
-        "hidden_size" := cfg.hiddenSize,
-        "intermediate_size" := cfg.intermediateSize,
-        "num_hidden_layers" := cfg.numHiddenLayers,
-        "num_attention_heads" := cfg.numAttentionHeads,
-        "num_key_value_heads" := cfg.numAttentionHeads,
-        "hidden_act" := "silu",
-        "rms_norm_eps" := cfg.rmsNormEps,
-        "rope_theta" := cfg.ropeTheta,
-        "tie_word_embeddings" := false,
-        "torch_dtype" := "float32",
-    ]);
-    writeFile(path, stringifyPretty(doc))
+  let doc = object([
+    "architectures" := ["LlamaForCausalLM"],
+    "model_type" := "llama",
+    "vocab_size" := cfg.vocabSize,
+    "hidden_size" := cfg.hiddenSize,
+    "intermediate_size" := cfg.intermediateSize,
+    "num_hidden_layers" := cfg.numHiddenLayers,
+    "num_attention_heads" := cfg.numAttentionHeads,
+    "num_key_value_heads" := cfg.numAttentionHeads,
+    "hidden_act" := "silu",
+    "rms_norm_eps" := cfg.rmsNormEps,
+    "rope_theta" := cfg.ropeTheta,
+    "tie_word_embeddings" := false,
+    "torch_dtype" := "float32",
+  ]);
+  writeFile(path, stringifyPretty(doc))
 }
